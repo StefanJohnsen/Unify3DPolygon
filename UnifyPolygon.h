@@ -12,14 +12,15 @@
   This software is released under the MIT License.
  */
 
- // DENNE SKAL UT I ET REPO. SAMME SOM triangulate FREE FUNCTION
-
-
 #include <vector>
-#include <cstddef>
-#include <iostream>
-#include <algorithm>
 #include <unordered_set>
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <limits>
+#include <iterator>
+#include <utility>
+#include <functional>
 
 namespace unify
 {
@@ -1189,8 +1190,6 @@ namespace unify
 	template <typename P = Point>
 	void connectAllInteriorToExteriorPolygon(PolygonContours<P>& contours)
 	{
-		IteratorGuard guard(10000);
-
 		if (contours.interior.empty()) return;
 
 		std::vector<std::vector<P>> polygons;
@@ -1199,9 +1198,6 @@ namespace unify
 
 		while (!contours.interior.empty())
 		{
-			if (!guard.iterate(contours.interior.size())) 
-				break;
-
 			auto connect = getClosestContourWithoutIntersection(contours, hubs);
 
 			if (!connect.found())
@@ -1235,77 +1231,15 @@ namespace unify
 	}
 
 	template <typename P = Point>
-	void connectAllInteriorToExteriorPolygonNEW(PolygonContours<P>& contours)
-	{
-		if (contours.interior.empty()) return;
-
-		contours.setOrientation();
-
-		std::vector<std::vector<P>> polygons;
-		std::unordered_set<P, Hasher<P>, Hasher<P>> hubs;
-
-		while (!contours.interior.empty())
-		{
-			auto collect = collectContoursWithoutIntersection(contours, hubs);
-
-			if (collect.empty())
-				break;
-
-			bool found = false;
-
-			for (const auto& contour : collect)
-			{
-				if (!contour.found())
-					continue;
-
-				found = true;
-
-				if (canUnifyContoursToExterior(contour, contours))
-					storeConnectedPoints(hubs, contour, contours);
-				else
-				{
-					auto& polygon = contours.interior[contour.index];
-
-					polygons.emplace_back(std::move(polygon));
-				}
-			}
-
-			unifyContoursToExterior(collect, contours);
-
-			if (!found)
-				break;
-		}
-
-		if (contours.interior.empty() && polygons.empty())
-			return;
-
-		if (!contours.interior.empty())
-			connectImpossibleInteriorToExteriorPolygon(contours, hubs);
-
-		if (contours.interior.empty())
-			contours.interior.swap(polygons);
-		else
-			contours.interior.insert(contours.interior.end(), std::make_move_iterator(polygons.begin()), std::make_move_iterator(polygons.end()));
-	}
-
-
-	template <typename P = Point>
 	void preparePolygons(std::vector<P>& exterior, std::vector<std::vector<P>>& interior, const P& normal)
 	{
 		unify::removeConsecutiveEqualItems(exterior);
 		unify::makeClockwise(exterior, normal);
 
-		size_t index = 0;
-
 		for (auto& polygon : interior)
 		{
-			if (index == 34)
-				index = 34;
-
 			unify::removeConsecutiveEqualItems(polygon);
 			unify::makeCounterClockwise(polygon, normal);
-
-			index++;
 		}
 
 		unify::removeInvalidInterior(interior);
