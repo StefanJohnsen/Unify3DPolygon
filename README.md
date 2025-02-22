@@ -1,6 +1,16 @@
-# Unify 3D polygon
+# Unify 3D Polygon
 
-Unify3DPolygon is a header-only file offering a template-based solution for unify three-dimensional, non-complex polygon containing interior polygons. This solution is self-contained, requiring no external libraries except for the inclusion of `<vector>` and `<cmath>`.
+Unify3DPolygon is a header-only file offering a template-based solution for unifying three-dimensional, non-complex polygons containing interior polygons. This solution is self-contained, requiring no external libraries except for the inclusion of the following standard libraries:
+
+- `<vector>`
+- `<unordered_set>`
+- `<algorithm>`
+- `<cmath>`
+- `<stdexcept>`
+- `<limits>`
+- `<iterator>`
+- `<utility>`
+- `<functional>`
 
 ### Compatibility and Dependencies
 - C++ 11 Standard and above
