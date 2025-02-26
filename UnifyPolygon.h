@@ -500,7 +500,7 @@ namespace unify
 	{
 		for (const auto& polygon : polygons)
 		{
-			if (lineIntersectPolygon(polygon, l1, l2, normal, testPolygonTurn))
+			if (lineIntersectPolygon(polygon, normal, l1, l2, testPolygonTurn))
 				return true;
 		}
 
