@@ -2,7 +2,7 @@
 /*
   UnifyPolygon.h
 
-  C++ Template Class for unify 3D polygon with holes
+  C++ Template Class for unifying a 3D polygon with holes
 
   Copyright (c) 2025 FalconCoding
 
@@ -13,18 +13,26 @@
  */
 
 #include <vector>
-#include <unordered_set>
+#include <deque>
+#include <unordered_map>
 #include <algorithm>
+#include <numeric>
+#include <ranges>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <limits>
 #include <iterator>
 #include <utility>
-#include <functional>
 
 namespace unify
 {
 	static constexpr float epsilon = 1e-6f;
+	static constexpr float epsilon2 = epsilon * epsilon;
+
+	static constexpr size_t invalidIndex = (std::numeric_limits<size_t>::max)();
+
+	using iteratorPosition = std::vector<uint32_t>::iterator::difference_type;
 
 	struct Point
 	{
@@ -42,7 +50,7 @@ namespace unify
 
 	inline bool equal(const float& a, const float& b, const float& eps)
 	{
-		return std::fabsf(a - b) <= eps;
+		return std::fabs(a - b) <= eps;
 	}
 
 	inline bool equal(const double& a, const double& b)
@@ -135,28 +143,6 @@ namespace unify
 		return true;
 	}
 
-	template <typename T = Point>
-	void nan(T& p)
-	{
-		p.x = p.y = p.z = NAN;
-	}
-
-	template <typename T = Point>
-	bool isnan(const T& p)
-	{
-		if (!std::isnan(p.x)) return false;
-		if (!std::isnan(p.y)) return false;
-		if (!std::isnan(p.z)) return false;
-
-		return true;
-	}
-
-	template <typename T = Point>
-	void removeNan(std::vector<T>& polygon)
-	{
-		polygon.erase(std::remove_if(polygon.begin(), polygon.end(), isnan<T>), polygon.end());
-	}
-
 	template <typename T>
 	T add(const T& p, const T& q)
 	{
@@ -211,21 +197,24 @@ namespace unify
 	template <typename T = Point>
 	T normalize(const T& p)
 	{
-		const auto m = unify::magnitude(p);
+		const double x = p.x;
+		const double y = p.y;
+		const double z = p.z;
 
-		if (m == 0.) return {};
+		const double m = unify::magnitude(x, y, z);
 
-		return { p.x / m, p.y / m, p.z / m };
+		if (unify::zero(m))
+			return p;
+
+		return {static_cast<float>(x / m), static_cast<float>(y / m), static_cast<float>(z / m)};
 	}
 
 	template <typename T = Point>
 	double dot(const T& u, const T& v)
 	{
-		static double dx, dy, dz;
-
-		dx = static_cast<double>(u.x) * static_cast<double>(v.x);
-		dy = static_cast<double>(u.y) * static_cast<double>(v.y);
-		dz = static_cast<double>(u.z) * static_cast<double>(v.z);
+		const auto dx = static_cast<double>(u.x) * static_cast<double>(v.x);
+		const auto dy = static_cast<double>(u.y) * static_cast<double>(v.y);
+		const auto dz = static_cast<double>(u.z) * static_cast<double>(v.z);
 
 		return dx + dy + dz;
 	}
@@ -233,7 +222,19 @@ namespace unify
 	template <typename T = Point>
 	T cross(const T& u, const T& v)
 	{
-		return { u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x };
+		const double ux = u.x;
+		const double uy = u.y;
+		const double uz = u.z;
+
+		const double vx = v.x;
+		const double vy = v.y;
+		const double vz = v.z;
+
+		const auto x = static_cast<float>(uy * vz - uz * vy);
+		const auto y = static_cast<float>(uz * vx - ux * vz);
+		const auto z = static_cast<float>(ux * vy - uy * vx);
+
+		return {x, y, z};
 	}
 
 	enum class TurnDirection : int8_t
@@ -244,38 +245,20 @@ namespace unify
 	};
 
 	template <typename T = Point>
-	TurnDirection turn(const T& p, const T& u, const T& n, const T& q)
+	TurnDirection turn(const T& p, const T& u, const T& n, const T& q, const float eps = epsilon)
 	{
-		static T v;
-		static double dot;
-
-		v = unify::subtract(q, p);
-
-		dot = unify::dot(unify::cross(v, u), n);
-
-		if (dot > +epsilon) return TurnDirection::Right;
-		if (dot < -epsilon) return TurnDirection::Left;
-
-		return TurnDirection::NoTurn;
-	}
-
-	template <typename T = Point>
-	TurnDirection turn(const T& p, const T& u, const T& n, const std::vector<T>& points)
-	{
-		static TurnDirection turn;
-
-		if (points.empty())
+		if (unify::equal(p, q, eps))
 			return TurnDirection::NoTurn;
 
-		turn = unify::turn(p, u, n, points.front());
+		const auto v = unify::subtract(q, p);
+		const auto dot = unify::dot(unify::cross(v, u), n);
 
-		for (const auto& point : points)
-		{
-			if (turn != unify::turn(p, u, n, point))
-				return TurnDirection::NoTurn;
-		}
+		if (dot > +eps)
+			return TurnDirection::Right;
+		if (dot < -eps)
+			return TurnDirection::Left;
 
-		return turn;
+		return TurnDirection::NoTurn;
 	}
 
 	template <typename T = Point>
@@ -288,989 +271,1541 @@ namespace unify
 		return unify::equal(polygon.front(), polygon.back()) ? n - 1 : n;
 	}
 
-	template <typename T = Point>
-	T normalPolygon(const std::vector<T>& polygon) //Newel's method
+	inline size_t nextIndex(const size_t n, const size_t index)
 	{
-		T normal = T();
+		const auto i = index < n ? index : index % n;
 
-		const auto n = sizePolygon(polygon);
+		return i + 1 == n ? 0 : i + 1;
+	}
 
-		if (n < 3) return {};
+	template <typename T = Point>
+	void makeOpenPolygon(std::vector<T>& polygon)
+	{
+		if (!polygon.empty() && unify::equal(polygon.front(), polygon.back()))
+			polygon.pop_back();
+	}
+
+	inline void makeOpenPolygon(std::vector<uint32_t>& polygon)
+	{
+		if (!polygon.empty() && polygon.front() == polygon.back())
+			polygon.pop_back();
+	}
+
+	// The normal of the first two edges in the polygon that span an area
+	template <typename T = Point>
+	T fastApproxNormalPolygon(const std::vector<T>& polygon)
+	{
+		const auto n = polygon.size();
+
+		if (n < 3)
+			return {0.0f, 0.0f, 1.0f};
+
+		const T& p0 = polygon[0];
+
+		for (size_t i = 1; i < n; ++i)
+		{
+			const T& p1 = polygon[i];
+
+			const auto u = unify::subtract(p1, p0); // First edge
+
+			if (unify::magnitude2(u) > epsilon2)
+			{
+				for (size_t j = i + 1; j < n; ++j)
+				{
+					const T& p2 = polygon[j];
+
+					const auto v = unify::subtract(p2, p1); // Second edge
+
+					if (unify::magnitude2(v) > epsilon2)
+					{
+						const auto normal = unify::cross(v, u);
+
+						const auto length2 = unify::magnitude2(normal);
+
+						if (length2 > epsilon2)
+						{
+							const float invLength = 1.0f / std::sqrt(length2);
+
+							return unify::multiply(normal, invLength);
+						}
+					}
+				}
+			}
+		}
+
+		return {0.0f, 0.0f, 1.0f};
+	}
+
+	// The cross product is taken from the corner opposite the shortest side,
+	// which keeps the precision on a skinny triangle
+	template <typename T = Point>
+	T triangleAreaVector(const T& p0, const T& p1, const T& p2)
+	{
+		const auto u0 = unify::subtract(p0, p2);
+		const auto u1 = unify::subtract(p1, p0);
+		const auto u2 = unify::subtract(p2, p1);
+
+		const auto s01 = unify::magnitude2(u1);
+		const auto s12 = unify::magnitude2(u2);
+		const auto s20 = unify::magnitude2(u0);
+
+		if (s01 <= s12 && s01 <= s20)
+			return unify::cross(u2, u0);
+		if (s12 <= s01 && s12 <= s20)
+			return unify::cross(u0, u1);
+
+		return unify::cross(u1, u2);
+	}
+
+	// Newell's method, summed in double so that coordinates far from the origin keep their precision
+	template <typename T = Point>
+	T polygonAreaVector(const std::vector<T>& polygon)
+	{
+		const auto n = unify::sizePolygon(polygon);
+
+		if (n < 3)
+			return {};
+
+		double ax(0.0), ay(0.0), az(0.0);
 
 		for (size_t i = 0; i < n; i++)
 		{
 			const auto& item = polygon[i];
-			const auto& next = polygon[(i + 1) % n];
+			const auto& next = polygon[unify::nextIndex(n, i)];
 
-			normal.x += (next.y - item.y) * (next.z + item.z);
-			normal.y += (next.z - item.z) * (next.x + item.x);
-			normal.z += (next.x - item.x) * (next.y + item.y);
+			ax += (static_cast<double>(next.y) - item.y) * (static_cast<double>(next.z) + item.z);
+			ay += (static_cast<double>(next.z) - item.z) * (static_cast<double>(next.x) + item.x);
+			az += (static_cast<double>(next.x) - item.x) * (static_cast<double>(next.y) + item.y);
 		}
 
-		return unify::normalize(normal);
+		const T area = {static_cast<float>(ax), static_cast<float>(ay), static_cast<float>(az)};
+
+		if (n == 3)
+		{
+			const auto temp = unify::triangleAreaVector(polygon[0], polygon[1], polygon[2]);
+
+			return unify::dot(temp, area) < 0.0 ? unify::multiply(temp, -1.f) : temp;
+		}
+
+		return area;
+	}
+
+	template <typename T = Point>
+	T normalPolygon(const std::vector<T>& polygon)
+	{
+		const auto area = unify::polygonAreaVector(polygon);
+
+		if (unify::zero(area))
+			return unify::fastApproxNormalPolygon(polygon);
+
+		return unify::normalize(area);
 	}
 
 	//-------------------------------------------------------------------------------------------------------
 
+	// Tests whether point q lies inside the sector at p that is swept from vector u to vector v
 	template <typename T = Point>
-	bool clockwise(const T& normal, const T& camera)
+	bool pointInSector(const T& p, const T& u, const T& v, const T& q, const T& normal)
 	{
-		auto clockwise(true);
+		const auto dq = unify::subtract(q, p);
 
-		// Determine the dominant axis
-		T absNormal = { std::abs(normal.x), std::abs(normal.y), std::abs(normal.z) };
+		if (unify::zero(dq))
+			return true;
 
-		if (absNormal.x > absNormal.y && absNormal.x > absNormal.z)
-			clockwise = normal.x < 0 ? camera.x >= 0 : camera.x < 0;
-		else if (absNormal.y > absNormal.z)
-			clockwise = normal.y < 0 ? camera.y >= 0 : camera.y < 0;
-		else
-			clockwise = normal.z < 0 ? camera.z >= 0 : camera.z < 0;
+		const auto dotLeft = unify::dot(unify::cross(dq, v), normal);  // is q left of v?
+		const auto dotRight = unify::dot(unify::cross(u, dq), normal); // is q right of u?
 
-		return clockwise;
+		if (unify::dot(unify::cross(u, v), normal) < 0.0) // true -> reflex
+			return dotLeft >= -epsilon || dotRight >= -epsilon;
+
+		return dotLeft >= -epsilon && dotRight >= -epsilon;
+	}
+
+	// A vector at right angles to the normal
+	template <typename T = Point>
+	T orthogonal(const T& normal)
+	{
+		const T x = {1.f, 0.f, 0.f};
+		const T y = {0.f, 1.f, 0.f};
+
+		if (unify::zero(normal.x) && unify::zero(normal.y))
+			return x;
+
+		return std::abs(normal.x) < std::abs(normal.y) ? unify::cross(normal, x) : unify::cross(normal, y);
+	}
+
+	// https://paulbourke.net/geometry/pointlineplane/lineline.c
+	template <typename T = Point>
+	bool intersect(const T& p1, const T& v1, const T& p2, const T& v2, double& t1, double& t2,
+	               const float eps = epsilon)
+	{
+		t1 = t2 = 0.0;
+
+		const double p13x = p1.x - p2.x;
+		const double p13y = p1.y - p2.y;
+		const double p13z = p1.z - p2.z;
+
+		const double p43x = v2.x;
+		const double p43y = v2.y;
+		const double p43z = v2.z;
+
+		if (std::fabs(p43x) < eps && std::fabs(p43y) < eps && std::fabs(p43z) < eps)
+			return false;
+
+		const double p21x = v1.x;
+		const double p21y = v1.y;
+		const double p21z = v1.z;
+
+		if (std::fabs(p21x) < eps && std::fabs(p21y) < eps && std::fabs(p21z) < eps)
+			return false;
+
+		const double d1343 = p13x * p43x + p13y * p43y + p13z * p43z;
+		const double d4321 = p43x * p21x + p43y * p21y + p43z * p21z;
+		const double d1321 = p13x * p21x + p13y * p21y + p13z * p21z;
+		const double d4343 = p43x * p43x + p43y * p43y + p43z * p43z;
+		const double d2121 = p21x * p21x + p21y * p21y + p21z * p21z;
+
+		const double denom = d2121 * d4343 - d4321 * d4321;
+
+		if (std::fabs(denom) < eps)
+			return false;
+
+		const double numer = d1343 * d4321 - d1321 * d4343;
+
+		t1 = numer / denom;
+		t2 = (d1343 + d4321 * t1) / d4343;
+
+		return true;
 	}
 
 	template <typename T = Point>
-	void makeClockwise(std::vector<T>& polygon, const T& normal)
+	bool lineIntersectLine(const T& l1, const T& l2, const T& s1, const T& s2, const T& normal,
+	                       const float eps = epsilon)
 	{
-		const auto camera = unify::multiply(normal, -1.f);
-		if (unify::clockwise(normal, camera)) return;
-		polygon = { polygon.rbegin(), polygon.rend() };
+		const auto v1 = unify::subtract(l2, l1);
+		const auto v2 = unify::subtract(s2, s1);
+
+		double t1 = 0.0, t2 = 0.0;
+
+		if (!unify::intersect(l1, v1, s1, v2, t1, t2, eps))
+			return false;
+
+		// Check if both closest points lie within their respective segments
+		if (t1 < -eps || t1 > 1.0 + eps)
+			return false;
+
+		if (t2 < -eps || t2 > 1.0 + eps)
+			return false;
+
+		const auto Ip_l = unify::add(l1, unify::multiply(v1, static_cast<float>(t1)));
+		const auto Ip_s = unify::add(s1, unify::multiply(v2, static_cast<float>(t2)));
+
+		if (unify::distance2(Ip_l, Ip_s) < eps)
+			return true;
+
+		const auto turn1 = unify::turn(l1, v1, normal, s1);
+
+		if (turn1 == TurnDirection::NoTurn)
+			return true;
+
+		const auto turn2 = unify::turn(l1, v1, normal, s2);
+
+		if (turn2 == TurnDirection::NoTurn)
+			return true;
+
+		return turn1 != turn2;
 	}
 
+	// Checks if p lies on the segment [l1, l2] within tolerance, without sqrt
 	template <typename T = Point>
-	void makeCounterClockwise(std::vector<T>& polygon, const T& normal)
+	bool pointOnLine(const T& p, const T& l1, const T& l2, const float eps = epsilon)
 	{
-		const auto camera = unify::multiply(normal, -1.f);
-		if (!unify::clockwise(normal, camera)) return;
-		polygon = { polygon.rbegin(), polygon.rend() };
+		const float ux = l2.x - l1.x;
+		const float uy = l2.y - l1.y;
+		const float uz = l2.z - l1.z;
+
+		const float vx = p.x - l1.x;
+		const float vy = p.y - l1.y;
+		const float vz = p.z - l1.z;
+
+		const float length = ux * ux + uy * uy + uz * uz;
+
+		if (length <= eps)
+			return (vx * vx + vy * vy + vz * vz) <= eps;
+
+		const float t = vx * ux + vy * uy + vz * uz;
+
+		if (t < -eps || t > length + eps)
+			return false;
+
+		const float scale = t / length;
+		const float offx = vx - ux * scale;
+		const float offy = vy - uy * scale;
+		const float offz = vz - uz * scale;
+
+		const float dist2 = offx * offx + offy * offy + offz * offz;
+
+		return dist2 <= eps;
+	}
+
+	template <typename P = Point>
+	bool lineIntersectPolygon(const std::vector<P>& polygon, const P& l1, const P& l2, const P& normal,
+	                          const bool l1BelongsToPolygon = false, const bool l2BelongsToPolygon = false,
+	                          const bool open = false, const float eps = epsilon)
+	{
+		const auto n = polygon.size();
+
+		if (n < 2)
+			return false;
+
+		const auto end = open ? n - 1 : n;
+
+		for (size_t i = 0; i < end; ++i)
+		{
+			const auto& s1 = polygon[i];
+			const auto& s2 = polygon[unify::nextIndex(n, i)];
+
+			if (unify::equal(s1, s2, eps))
+				continue;
+
+			if (l1BelongsToPolygon && (unify::equal(l1, s1) || unify::equal(l1, s2)))
+				continue;
+			if (l2BelongsToPolygon && (unify::equal(l2, s1) || unify::equal(l2, s2)))
+				continue;
+
+			if (unify::lineIntersectLine(l1, l2, s1, s2, normal, eps))
+				return true;
+
+			if (unify::pointOnLine(l1, s1, s2, eps))
+				return true;
+
+			if (unify::pointOnLine(l2, s1, s2, eps))
+				return true;
+		}
+
+		return false;
+	}
+
+	// The area-weighted centroid of a planar polygon, from a triangle fan
+	template <typename P = Point>
+	P centroidPolygon(const std::vector<P>& polygon)
+	{
+		const auto n = polygon.size();
+
+		if (polygon.empty())
+			return {};
+
+		if (n < 3)
+		{
+			if (n == 1)
+				return polygon.front();
+
+			return unify::multiply(unify::add(polygon.front(), polygon.back()), 0.5f);
+		}
+
+		const auto& origin = polygon[0];
+		auto totalArea = 0.0f;
+		P weightedSum = {};
+
+		for (size_t i = 1; i < n - 1; ++i)
+		{
+			const auto& p = polygon[i];
+			const auto& q = polygon[i + 1];
+
+			const auto u = unify::subtract(p, origin);
+			const auto v = unify::subtract(q, origin);
+
+			const auto area = 0.5f * unify::magnitude(unify::cross(u, v));
+			const auto triCentroid = unify::divide(unify::add(unify::add(origin, p), q), 3.0f);
+
+			weightedSum = unify::add(weightedSum, unify::multiply(triCentroid, area));
+			totalArea += area;
+		}
+
+		if (unify::zero(totalArea))
+			return {};
+
+		return unify::divide(weightedSum, totalArea);
+	}
+
+	template <typename P = Point>
+	size_t getClosestVertex(const std::vector<P>& polygon, const P& p, const P& normal)
+	{
+		const auto n = polygon.size();
+
+		if (n < 2)
+			return invalidIndex;
+
+		auto nearestDistance2 = (std::numeric_limits<float>::max)();
+		auto nearestVertex = invalidIndex;
+
+		for (size_t i = 0; i < n; ++i)
+		{
+			const P& q = polygon[i];
+
+			const auto d2 = unify::distance2(p, q);
+
+			if (d2 < nearestDistance2)
+			{
+				if (unify::lineIntersectPolygon(polygon, q, p, normal, true, false, false))
+					continue;
+
+				nearestDistance2 = d2;
+				nearestVertex = i;
+			}
+		}
+
+		return nearestVertex;
+	}
+
+	template <typename P = Point>
+	std::pair<size_t, size_t> getClosestVertex(const std::vector<P>& polygonA, const std::vector<P>& polygonB,
+	                                           const P& normal)
+	{
+		if (polygonA.empty() || polygonB.empty())
+			return {};
+
+		auto nearestDistance2 = (std::numeric_limits<float>::max)();
+
+		auto nearestVertex = std::pair(invalidIndex, invalidIndex);
+
+		for (size_t i = 0; i < polygonA.size(); ++i)
+		{
+			const auto& q = polygonA[i];
+
+			const auto j = unify::getClosestVertex(polygonB, q, normal);
+
+			if (j == invalidIndex)
+				continue;
+
+			const auto& p = polygonB[j];
+
+			const auto d2 = unify::distance2(p, q);
+
+			if (d2 < nearestDistance2)
+			{
+				if (unify::lineIntersectPolygon(polygonA, q, p, normal, true, false, false))
+					continue;
+
+				nearestDistance2 = d2;
+
+				nearestVertex.first = i;
+				nearestVertex.second = j;
+			}
+		}
+
+		return nearestVertex;
 	}
 
 	//-------------------------------------------------------------------------------------------------------
 	// Internal helper struct for unifying polygon with interior holes
 	//-------------------------------------------------------------------------------------------------------
 
+	template <typename P>
+	struct Points
+	{
+		Points() = default;
+
+		Points(std::vector<P>&& points)
+		{
+			set(std::move(points));
+		}
+
+		bool empty() const
+		{
+			return _points.empty();
+		}
+		size_t size() const
+		{
+			return _points.size();
+		}
+
+		void exclude(const size_t index)
+		{
+			_exclude[index] = 1;
+		}
+		void include(const size_t index)
+		{
+			_exclude[index] = 0;
+		}
+		bool isExcluded(const size_t index) const
+		{
+			return _exclude[index] != 0;
+		}
+
+		P& operator[](const size_t index)
+		{
+			return _points[index];
+		}
+		const P& operator[](const size_t index) const
+		{
+			return _points[index];
+		}
+
+		void set(std::vector<P>&& list)
+		{
+			clear();
+
+			_points = std::move(list);
+			_exclude.resize(_points.size(), 0);
+		}
+
+		void set(std::vector<uint32_t>& list, std::vector<P>& points, const bool unifiedPolygon = false)
+		{
+			clear();
+
+			_points.resize(list.size());
+			_exclude.resize(_points.size());
+
+			if (unifiedPolygon)
+			{
+				std::unordered_map<uint32_t, int> count;
+
+				for (const uint32_t index : list)
+					++count[index];
+
+				for (size_t i = 0; i < list.size(); ++i)
+				{
+					_points[i] = points[list[i]];
+
+					if (count[list[i]] > 1)
+						_exclude[i] = 1;
+					else
+						_exclude[i] = 0;
+				}
+			}
+			else
+			{
+				for (size_t i = 0; i < list.size(); ++i)
+				{
+					_points[i] = points[list[i]];
+					_exclude[i] = 0;
+				}
+			}
+		}
+
+		size_t append(const P& point)
+		{
+			_points.push_back(point);
+			_exclude.push_back(0);
+			return _points.size() - 1;
+		}
+
+		const std::vector<P>& data() const
+		{
+			return _points;
+		}
+
+	  private:
+		void clear()
+		{
+			_points.clear();
+			_exclude.clear();
+		}
+
+		std::vector<P> _points;
+		std::vector<uint8_t> _exclude;
+	};
+
+	template <typename P = Point>
+	struct Center : P
+	{
+		Center() : P(), next(invalidIndex), prev(invalidIndex)
+		{
+		}
+
+		Center(const P& point) : P(point), next(invalidIndex), prev(invalidIndex)
+		{
+		}
+
+		size_t next;
+		size_t prev;
+
+		std::vector<uint32_t> polygon;
+	};
+
+	struct NeighborLink
+	{
+		float distance;
+		size_t prev;
+		size_t next;
+	};
+
 	template <typename P = Point>
 	struct PolygonContours
 	{
-		PolygonContours(std::vector<P>&& exterior, std::vector<std::vector<P>>&& interior, const P normal) : normal(std::move(normal)), exterior(std::move(exterior)), interior(std::move(interior))
+		PolygonContours(PolygonContours& contours) : normal(contours.normal), unifiedPolygon(true)
 		{
-			if (this->exterior.empty())
-				throw std::runtime_error("Empty exterior polygon");
-			if (this->interior.empty())
-				throw std::runtime_error("Empty interior polygon");
+			if (unify::zero(normal))
+				throw std::runtime_error("Normal not defined");
+			if (contours.unifyPolygon.empty())
+				throw std::runtime_error("Empty exterior indices");
+			if (contours.unifyPoints.empty())
+				throw std::runtime_error("Empty exterior points");
+			if (contours.polygons.empty())
+				throw std::runtime_error("Empty interior points");
+
+			processPolygons(contours);
+		}
+
+		PolygonContours(std::vector<P>& exteriorPolygon, std::vector<std::vector<P>>& interiorPolygon)
+			: unifiedPolygon(false)
+		{
+			if (exteriorPolygon.empty())
+				throw std::runtime_error("Empty exterior points");
+			if (interiorPolygon.empty())
+				throw std::runtime_error("Empty interior points");
+
+			normal = unify::normalPolygon(exteriorPolygon);
+
+			processPolygons(exteriorPolygon, interiorPolygon);
+		}
+
+		PolygonContours(std::vector<P>& exteriorPolygon, std::vector<std::vector<P>>& interiorPolygon, const P& normal)
+			: normal(normal), unifiedPolygon(false)
+		{
+			if (unify::zero(normal))
+				throw std::runtime_error("Normal not defined");
+			if (exteriorPolygon.empty())
+				throw std::runtime_error("Empty exterior points");
+			if (interiorPolygon.empty())
+				throw std::runtime_error("Empty interior points");
+
+			processPolygons(exteriorPolygon, interiorPolygon);
 		}
 
 		PolygonContours(const PolygonContours&) = delete;
-		PolygonContours(PolygonContours&&) = delete;
 		PolygonContours& operator=(const PolygonContours&) = delete;
 		PolygonContours& operator=(PolygonContours&&) = delete;
 
-		const P normal;
-		std::vector<P> exterior;
-		std::vector<std::vector<P>> interior;
-	};
+		bool empty() const
+		{
+			return polygons.empty();
+		}
 
-	struct PolygonContourConnect
-	{
-		size_t index = SIZE_MAX;
-		size_t interiorVertex = SIZE_MAX;
-		size_t exteriorVertex = SIZE_MAX;
+	  private:
+		void processPolygons(PolygonContours& contours)
+		{
+			processPolygons(contours.unifyPolygon, contours.unifyPoints, contours.polygons);
+		}
 
-		bool found() const { return index != SIZE_MAX; }
-	};
+		void processPolygons(std::vector<uint32_t>& exteriorPolygon, std::vector<P>& exteriorPoints,
+		                     std::vector<std::vector<P>>& interiorPolygon)
+		{
+			checkPolygon(exteriorPolygon);
+			checkPolygon(interiorPolygon);
 
-	//-------------------------------------------------------------------------------------------------------
+			if (exteriorPolygon.empty())
+				return;
 
-	//https://paulbourke.net/geometry/pointlineplane/lineline.c
-	template <typename T = Point>
-	bool lineIntersect(const T& P1, const T& V1, const T& P2, const T& V2, double& mu1, double& mu2)
-	{
-		mu1 = mu2 = 0.0;
+			points.set(exteriorPolygon, exteriorPoints, unifiedPolygon);
+			polygons = std::move(interiorPolygon);
 
-		if (unify::zero(V1) || unify::zero(V2))
-			return false;
+			exteriorPolygon.clear();
+			interiorPolygon.clear();
 
-		T v3 = { P1.x - P2.x, P1.y - P2.y, P1.z - P2.z };
+			processPolygons();
+		}
 
-		if (unify::zero(v3))
+		void processPolygons(std::vector<P>& exteriorPolygon, std::vector<std::vector<P>>& interiorPolygon)
+		{
+			checkPolygon(exteriorPolygon);
+			checkPolygon(interiorPolygon);
+
+			removeNestedPolygons(interiorPolygon);
+
+			if (exteriorPolygon.empty())
+				return;
+
+			points.set(std::move(exteriorPolygon));
+			polygons = std::move(interiorPolygon);
+
+			exteriorPolygon.clear();
+			interiorPolygon.clear();
+
+			processPolygons();
+		}
+
+		void processPolygons()
+		{
+			if (points.empty())
+				return;
+
+			if (polygons.empty())
+				return;
+
+			std::vector<Center<P>> polygonCenters;
+
+			polygonCenters.reserve(polygons.size());
+
+			for (const auto& polygon : polygons)
+				polygonCenters.emplace_back(unify::centroidPolygon(polygon));
+
+			centers.set(std::move(polygonCenters));
+
+			computePointCenterNeighbors();
+			computeCenterCenterNeighbors();
+
+			createListOfCenters();
+
+			extendListOfCenters();
+
+			prepareCenters();
+
+			unifyPolygons();
+
+			removeEmptyPolygons(polygons);
+		}
+
+		template <typename T>
+		static void checkPolygon(std::vector<T>& polygon)
+		{
+			if (polygon.size() < 3)
+			{
+				polygon.clear();
+				return;
+			}
+
+			unify::makeOpenPolygon(polygon);
+
+			if (polygon.size() < 3)
+				polygon.clear();
+		}
+
+		static void checkPolygon(std::vector<std::vector<P>>& polygons)
+		{
+			for (auto& polygon : polygons)
+				checkPolygon(polygon);
+
+			removeEmptyPolygons(polygons);
+		}
+
+		static void removeEmptyPolygons(std::vector<std::vector<P>>& polygons)
+		{
+			std::erase_if(polygons,
+			              [](const auto& poly)
+			              {
+							  return poly.empty();
+						  });
+		}
+
+		// A ray from a point inside a polygon crosses the polygon an odd number of times.
+		// The polygon and the point are seen along the normal, where u and v span the plane.
+		static bool pointInsidePolygon(const std::vector<P>& polygon, const P& p, const P& u, const P& v) noexcept
+		{
+			// Relative to p and in double, so that coordinates far from the origin keep their precision
+			const auto along = [&p](const P& q, const P& axis)
+			{
+				return (static_cast<double>(q.x) - p.x) * axis.x + (static_cast<double>(q.y) - p.y) * axis.y +
+				       (static_cast<double>(q.z) - p.z) * axis.z;
+			};
+
+			bool inside(false);
+
+			const auto n = polygon.size();
+
+			for (size_t i = 0; i < n; ++i)
+			{
+				const auto& a = polygon[i];
+				const auto& b = polygon[unify::nextIndex(n, i)];
+
+				const auto av = along(a, v);
+				const auto bv = along(b, v);
+
+				if ((av > 0.0) == (bv > 0.0))
+					continue;
+
+				const auto au = along(a, u);
+				const auto bu = along(b, u);
+
+				if (au + (bu - au) * av / (av - bv) > 0.0)
+					inside = !inside;
+			}
+
+			return inside;
+		}
+
+		static bool polygonInsidePolygon(const std::vector<P>& inner, const std::vector<P>& outer, const P& u,
+		                                 const P& v) noexcept
+		{
+			for (const auto& point : inner)
+			{
+				if (!pointInsidePolygon(outer, point, u, v))
+					return false;
+			}
+
 			return true;
-
-		const auto d1343 = unify::dot(v3, V2);
-		const auto d4321 = unify::dot(V2, V1);
-		const auto d1321 = unify::dot(v3, V1);
-		const auto d4343 = unify::dot(V2, V2);
-		const auto d2121 = unify::dot(V1, V1);
-
-		const auto denom = d2121 * d4343 - d4321 * d4321;
-
-		if (denom == 0.0f) return false; //Diverge from Paul Bourke
-
-		const auto numer = d1343 * d4321 - d1321 * d4343;
-
-		mu1 = numer / denom;
-		mu2 = (d1343 + d4321 * (mu1)) / d4343;
-
-		return true;
-	}
-
-	template <typename T>
-	bool pointOnLine(const T& Q, const T& L1, const T& L2)
-	{
-		const auto v = unify::subtract(Q, L1);
-		const auto u = unify::subtract(L2, L1);
-
-		const auto c = unify::cross(u, v);
-
-		if (unify::magnitude(c) > epsilon) return false;
-
-		const auto dot = unify::dot(v, u);
-		const auto length = unify::dot(u, u);
-
-		return dot >= 0 && dot <= length;
-	}
-
-	template <typename T>
-	bool lineOnLine(const T& l1, const T& l2, const T& L1, const T& L2)
-	{
-		if (unify::pointOnLine(l1, L1, L2)) return true;
-		if (unify::pointOnLine(l2, L1, L2)) return true;
-		if (unify::pointOnLine(L1, l1, l2)) return true;
-		if (unify::pointOnLine(L2, l1, l2)) return true;
-
-		return false;
-	}
-
-	template <typename P = Point>
-	bool lineIntersectPolygon(const std::vector<P>& polygon, const P& normal, const P& l1, const P& l2, bool testPolygonTurn)
-	{
-		double muL(0.0), muP(0.0);
-
-		const auto u = unify::subtract(l2, l1);
-
-		if (testPolygonTurn)
-		{
-			const auto turn = unify::turn<P>(l1, u, normal, polygon);
-
-			if (turn != TurnDirection::NoTurn)  // All points is on the same side of the line
-				return false;
 		}
 
-		const auto n = sizePolygon(polygon);
-
-		for (size_t i = 0; i < n; i++)
+		// A hole inside another hole opens nothing more in the polygon, and can not be
+		// connected without crossing the hole around it.
+		void removeNestedPolygons(std::vector<std::vector<P>>& polygons) const
 		{
-			const auto& s1 = polygon[i % n];
-			const auto& s2 = polygon[(i + 1) % n];
+			if (polygons.size() < 2)
+				return;
 
-			if (unify::equal(l1, s1)) continue;
-			if (unify::equal(l1, s2)) continue;
-			if (unify::equal(l2, s1)) continue;
-			if (unify::equal(l2, s2)) continue;
+			const auto u = unify::orthogonal(normal);
+			const auto v = unify::cross(normal, u);
 
-			// Check if both points are on the same side of the line
-			// If they are, the line segments do not intersect
-			if (unify::turn(l1, u, normal, s1) == unify::turn(l1, u, normal, s2))
-				continue;
-
-			const auto v = unify::subtract(s2, s1);
-
-			if (unify::lineIntersect(l1, u, s1, v, muL, muP))
+			for (auto& polygon : polygons)
 			{
-				if (zero(muL)) muL = 0.0;
-				if (unit(muL)) muL = 1.0;
-				if (zero(muP)) muP = 0.0;
-				if (unit(muP)) muP = 1.0;
-
-				if (muL >= 0.0 && muL <= 1.0 && muP >= 0.0 && muP <= 1.0)
-					return true;
-			}
-			else
-			{
-				if (unify::lineOnLine(l1, l2, s1, s2))
-					return true;
-			}
-		}
-
-		return false;
-	}
-
-	template <typename P = Point>
-	bool lineIntersectPolygon(const std::vector<std::vector<P>>& polygons, const P& normal, const P& l1, const P& l2, bool testPolygonTurn)
-	{
-		for (const auto& polygon : polygons)
-		{
-			if (lineIntersectPolygon(polygon, normal, l1, l2, testPolygonTurn))
-				return true;
-		}
-
-		return false;
-	}
-
-	template <typename P = Point>
-	bool polygonIntersectPolygon(const std::vector<P>& a, const std::vector<P>& b, const P& normal)
-	{
-		const auto n = sizePolygon(b);
-
-		for (size_t index = 0; index < n; index++)
-		{
-			const auto& l1 = b[index % n];
-			const auto& l2 = b[(index + 1) % n];
-
-			if (equal(l1, l2))
-				continue;
-			if (lineIntersectPolygon(a, normal, l1, l2, false))
-				return true;
-		}
-
-		return false;
-	}
-
-	template <typename P = Point>
-	bool doPolygonsIntersect(const std::vector<std::vector<P>>& polygons, const P& normal)
-	{
-		const auto n = polygons.size();
-
-		for (size_t i = 0; i < n; ++i)
-		{
-			for (size_t j = i + 1; j < n; ++j)
-			{
-				if (polygonIntersectPolygon(polygons[i], polygons[j], normal))
-					return true;
-			}
-		}
-
-		return false;
-	}
-
-	template <typename T = Point>
-	void removeConsecutiveEqualItems(std::vector<T>& polygon)
-	{
-		if (polygon.size() < 2) return;
-
-		auto new_end = std::unique(polygon.begin(), polygon.end(),
-			[](const T& a, const T& b) { return unify::equal<T>(a, b); });
-
-		polygon.erase(new_end, polygon.end());
-
-		if (polygon.size() < 2) return;
-
-		if (unify::equal<T>(polygon.back(), polygon.front()))
-			polygon.pop_back();
-	}
-
-	template <typename P>
-	void removeInvalidInterior(std::vector<std::vector<P>>& polygons)
-	{
-		auto new_end = std::remove_if(polygons.begin(), polygons.end(),
-			[](const std::vector<P>& poly) { return poly.size() < 3; });
-
-		polygons.erase(new_end, polygons.end());
-	}
-
-	template <typename P = Point, typename T = float>
-	struct Hasher
-	{
-		std::size_t operator()(const P& p) const { return make(p); }
-
-		static std::size_t make(const P& p)
-		{
-			const auto h0 = std::hash<T>{}(p.x);
-			const auto h1 = std::hash<T>{}(p.y);
-			const auto h2 = std::hash<T>{}(p.z);
-
-			return (h0) ^ (h1 << 1) ^ (h2 << 2);
-		}
-
-		bool operator()(const P& a, const P& b) const
-		{
-			return unify::equal(a, b);
-		}
-	};
-
-	template <typename P = Point>
-	std::unordered_set<P, Hasher<P>, Hasher<P>> getHubList(const std::vector<P>& polygon)
-	{
-		std::unordered_set<P, Hasher<P>, Hasher<P>> hubs;
-
-		const auto n = polygon.size();
-
-		if (n < 2) return {};
-
-		for (size_t i = 0; i < n - 1; ++i)
-		{
-			for (size_t j = i + 1; j < n; ++j)
-			{
-				if (unify::equal(polygon[i], polygon[j]))
+				for (const auto& other : polygons)
 				{
-					hubs.insert(polygon[i]);
+					// An emptied polygon lies inside another one, which is tested as well.
+					// Of two equal polygons the last one stays.
+					if (&other == &polygon || other.empty())
+						continue;
+
+					if (!polygonInsidePolygon(polygon, other, u, v))
+						continue;
+
+					polygon.clear();
 					break;
 				}
 			}
+
+			removeEmptyPolygons(polygons);
 		}
 
-		return std::move(hubs);
-	}
-
-	template <typename P = Point>
-	std::pair<size_t, size_t> getIndexHub(const std::vector<P>& polygon, const P& hub)
-	{
-		std::pair index(SIZE_MAX, SIZE_MAX);
-
-		const auto n = polygon.size();
-
-		if (n < 2) return {};
-
-		for (size_t i = 0; i < n; ++i)
+		void computePointCenterNeighbors()
 		{
-			if (unify::equal(hub, polygon[i]))
+			pointNeighbors.clear();
+			pointNeighbors.resize(points.size());
+
+			for (size_t i = 0; i < points.size(); ++i)
 			{
-				if (index.first == SIZE_MAX)
-					index.first = i;
-				else
+				if (points.isExcluded(i))
+					continue;
+
+				const auto& p = points[i];
+
+				std::vector<std::pair<float, size_t>> sorted;
+
+				for (size_t j = 0; j < centers.size(); ++j)
 				{
-					index.second = i;
-					return index;
+					const P& c = centers[j];
+
+					if (unify::lineIntersectPolygon(points.data(), p, c, normal, true, false, false))
+						continue;
+
+					sorted.emplace_back(unify::distance2(p, c), j);
 				}
+
+				std::ranges::sort(sorted);
+
+				auto& list = pointNeighbors[i];
+				for (const auto& entry : sorted)
+					list.push_back(entry);
 			}
 		}
 
-		return { SIZE_MAX, SIZE_MAX };
-	}
-
-	template <typename P = Point>
-	bool getConnectedIndexHub(const std::vector<P>& polygon, const P& hub, std::pair<size_t, size_t>& hubA, std::pair<size_t, size_t>& hubB)
-	{
-		const auto n = polygon.size();
-
-		if (n < 2) return {};
-
-		auto indexHub = unify::getIndexHub(polygon, hub);
-
-		if (indexHub.first == SIZE_MAX || indexHub.second == SIZE_MAX)
-			return false;
-
-		auto index = indexHub.first;
-		const auto prevIndex1 = (index - 1 + n) % n;
-		const auto itemIndex1 = index % n;
-		const auto nextIndex1 = (index + 1) % n;
-
-		index = indexHub.second;
-		const auto prevIndex2 = (index - 1 + n) % n;
-		const auto itemIndex2 = index % n;
-		const auto nextIndex2 = (index + 1) % n;
-
-		if (unify::equal(polygon[nextIndex1], polygon[prevIndex2]))
+		void computeCenterCenterNeighbors()
 		{
-			hubA = { itemIndex1, nextIndex1 };
-			hubB = { prevIndex2, itemIndex2 };
-		}
-		else if (unify::equal(polygon[prevIndex1], polygon[nextIndex2]))
-		{
-			hubA = { prevIndex1, itemIndex1 };
-			hubB = { itemIndex2, nextIndex2 };
-		}
-		else
-			return false;
+			centerNeighbors.clear();
+			centerNeighbors.resize(centers.size());
 
-		return true;
-	}
-
-	template<typename P = Point>
-	std::pair<std::vector<P>, std::vector<P>> removeConnectedHub(const std::vector<P>& polygon, const std::pair<size_t, size_t>& hubA, const std::pair<size_t, size_t>& hubB)
-	{
-		const auto n = sizePolygon(polygon);
-
-		if (n <= 3)  return { {},{} };
-
-		std::vector<P> polygonA;
-		std::vector<P> polygonB;
-
-		polygonA = polygon;
-
-		polygonB.reserve(polygon.size());
-
-		auto start = hubA.second;
-
-		for (size_t i = start; i < polygonA.size(); i++)
-		{
-			const auto index = i % n;
-
-			if (index == hubB.first)
-				break;
-
-			polygonB.emplace_back(polygonA[index]);
-			nan(polygonA[index]);
-		}
-
-		nan(polygonA[hubB.first]);
-		nan(polygonA[hubB.second]);
-
-		removeNan(polygonA);
-
-		return { std::move(polygonA), std::move(polygonB) };
-	}
-
-	//-------------------------------------------------------------------------------------------------------
-
-	template <typename P = Point>
-	void unifyContoursToExterior(std::vector<PolygonContourConnect>& collect, PolygonContours<P>& contours)
-	{
-		const auto& exterior = contours.exterior; // Keep original exterior as a reference
-		std::vector<P> newExterior;                   // Build a new exterior polygon
-
-		size_t previousExteriorVertex = 0; // Track the previous exterior vertex to preserve order
-
-		if (exterior.empty())
-			return;
-
-		std::sort(collect.begin(), collect.end(), [](const PolygonContourConnect& a, const PolygonContourConnect& b) {
-			return a.exteriorVertex < b.exteriorVertex;
-			});
-
-		for (const auto& contour : collect)
-		{
-			// Ensure the contour is valid before proceeding
-			if (!contour.found())
-				continue;
-
-			auto& interior = contours.interior[contour.index]; // Interior polygon to merge
-
-			if (interior.empty())
-				continue;
-
-			// Rotate the interior polygon to start at the specified vertex
-			if (contour.interiorVertex != 0)
+			for (size_t i = 0; i < centers.size(); ++i)
 			{
-				auto it = std::next(interior.begin(), contour.interiorVertex);
-				std::rotate(interior.begin(), it, interior.end());
+				const P& ci = centers[i];
+
+				std::vector<std::pair<float, size_t>> sorted;
+
+				for (size_t j = 0; j < centers.size(); ++j)
+				{
+					if (i == j)
+						continue;
+
+					const P& cj = centers[j];
+
+					if (unify::lineIntersectPolygon(points.data(), ci, cj, normal, false, false, false))
+						continue;
+
+					sorted.emplace_back(unify::distance2(ci, cj), j);
+				}
+
+				std::ranges::sort(sorted);
+
+				auto& list = centerNeighbors[i];
+				for (const auto& entry : sorted)
+					list.push_back(entry);
+			}
+		}
+
+		std::pair<float, size_t> getNearestNeighbor(std::vector<std::deque<std::pair<float, size_t>>>& list,
+		                                            const size_t index) const
+		{
+			auto& neighborList = list[index];
+
+			if (neighborList.empty())
+				return {0.f, invalidIndex};
+
+			while (!neighborList.empty())
+			{
+				const auto neighbor = neighborList.front();
+
+				neighborList.pop_front();
+
+				if (centers.isExcluded(neighbor.second))
+					continue;
+
+				return neighbor;
 			}
 
-			// Close the loop for the interior polygon
-			if (!unify::equal(interior.back(), interior.front()))
-				interior.emplace_back(interior.front());
-
-			// Copy the portion of the exterior polygon up to the current exterior vertex
-			newExterior.insert(newExterior.end(), std::next(exterior.begin(), previousExteriorVertex), std::next(exterior.begin(), contour.exteriorVertex));
-
-			// Append the entire interior polygon into the new exterior
-			newExterior.insert(newExterior.end(), std::make_move_iterator(interior.begin()), std::make_move_iterator(interior.end()));
-
-			// Explicitly clear the interior polygon after moving (invalid state)
-			interior.clear();
-
-			// Update the previous exterior vertex
-			previousExteriorVertex = contour.exteriorVertex;
+			return {0.f, invalidIndex};
 		}
 
-		// Append the remaining portion of the exterior polygon
-		newExterior.insert(newExterior.end(), std::next(exterior.begin(), previousExteriorVertex), exterior.end());
-
-		// Close the loop of the new exterior polygon
-		if (!unify::equal(newExterior.back(), newExterior.front()))
-			newExterior.emplace_back(newExterior.front());
-
-		// Remove any empty interior polygons
-		contours.interior.erase(
-			std::remove_if(contours.interior.begin(), contours.interior.end(), [](const auto& poly) { return poly.empty(); }),
-			contours.interior.end());
-
-		// Update the contours with the newly constructed exterior
-		contours.exterior = std::move(newExterior);
-	}
-
-	//-------------------------------------------------------------------------------------------------------
-
-	template <typename P = Point>
-	void unifyContourToExterior(std::vector<P>& exterior, size_t exteriorVertex, std::vector<P>& interior, size_t interiorVertex)
-	{
-		if (exteriorVertex != 0)
+		bool neighborListIsEmpty(const std::vector<std::deque<std::pair<float, size_t>>>& list,
+		                         const size_t index) const
 		{
-			auto it = std::next(exterior.begin(), exteriorVertex);
-			std::rotate(exterior.begin(), it, exterior.end());
-		}
+			auto& neighborList = list[index];
 
-		if (interiorVertex != 0)
-		{
-			auto it = std::next(interior.begin(), interiorVertex);
-			std::rotate(interior.begin(), it, interior.end());
-		}
+			for (const auto& centerIndex : neighborList | std::views::values)
+			{
+				if (centers.isExcluded(centerIndex))
+					continue;
 
-		exterior.emplace_back(exterior.front());
-		interior.emplace_back(interior.front());
-
-		exterior.insert(exterior.begin(), std::make_move_iterator(interior.begin()), std::make_move_iterator(interior.end()));
-	}
-
-	//Exterior is clockwise oriented, interior is counter clockwise
-	template <typename P = Point>
-	void unifyContourToExterior(const PolygonContourConnect& connect, PolygonContours<P>& contours)
-	{
-		unify::unifyContourToExterior(contours.exterior, connect.exteriorVertex, contours.interior[connect.index], connect.interiorVertex);
-
-		contours.interior.erase(contours.interior.begin() + connect.index);
-	}
-
-	template <typename P = Point>
-	bool canUnifyContoursToExterior(const std::vector<P>& exterior, size_t exteriorVertex, const std::vector<P>& interior, size_t interiorVertex, const P& normal)
-	{
-		const auto n = exterior.size();
-
-		if (n < 2) return false;
-
-		const auto& i = exteriorVertex;
-
-		const auto& exterior_prev = exterior[(i - 1 + n) % n];
-		const auto& exterior_item = exterior[i % n];
-		const auto& exterior_next = exterior[(i + 1) % n];
-
-		auto v = unify::subtract(exterior_next, exterior_item);
-		auto u = unify::subtract(exterior_item, exterior_prev);
-
-		const auto& inside_item = interior[interiorVertex];
-
-		if (unify::turn<P>(exterior_item, u, normal, exterior_next) == TurnDirection::Right)
-		{
-			// Item is Convex vertex
-
-			if (unify::turn<P>(exterior_item, u, normal, inside_item) == TurnDirection::Left)
 				return false;
-
-			if (unify::turn<P>(exterior_item, v, normal, inside_item) == TurnDirection::Left)
-				return false;
+			}
 
 			return true;
 		}
-		else
-		{
-			// Item is Concave vertex
 
-			if (unify::turn<P>(exterior_item, u, normal, inside_item) == TurnDirection::Right)
+		bool neighborListIsEmpty(const std::vector<std::deque<std::pair<float, size_t>>>& list) const
+		{
+			for (size_t index = 0; index < list.size(); ++index)
+			{
+				if (!neighborListIsEmpty(list, index))
+					return false;
+			}
+
+			return true;
+		}
+
+		bool lineIntersectPolygons(const P& l1, const P& l2, const size_t excludePolygonIndexA,
+		                           const size_t excludePolygonIndexB = invalidIndex) const
+		{
+			for (size_t index = 0; index < polygons.size(); ++index)
+			{
+				if (index == excludePolygonIndexA || index == excludePolygonIndexB)
+					continue;
+				if (!unify::lineIntersectPolygon(polygons[index], l1, l2, normal, false, false, false))
+					continue;
+
+				return true;
+			}
+
+			return false;
+		}
+
+		bool nearestVertexBetweenExteriorAndPolygonIntersectOtherPolygons(const size_t exteriorVertex,
+		                                                                  const size_t polygon,
+		                                                                  const size_t vertex) const
+		{
+			const auto& pointA = points[exteriorVertex];
+			const auto& pointB = polygons[polygon][vertex];
+
+			if (unify::lineIntersectPolygon(points.data(), pointA, pointB, normal, true, false, false))
 				return true;
 
-			if (unify::turn<P>(exterior_item, v, normal, inside_item) == TurnDirection::Right)
+			return lineIntersectPolygons(pointA, pointB, polygon);
+		}
+
+		bool nearestVertexBetweenPolygonsIntersectOtherPolygons(const size_t polygonA, const size_t vertexA,
+		                                                        const size_t polygonB, const size_t vertexB) const
+		{
+			const auto& pointA = polygons[polygonA][vertexA];
+			const auto& pointB = polygons[polygonB][vertexB];
+
+			if (unify::lineIntersectPolygon(points.data(), pointA, pointB, normal, false, false, false))
 				return true;
 
-			return false;
+			return lineIntersectPolygons(pointA, pointB, polygonA, polygonB);
 		}
-	}
 
-	template <typename P = Point>
-	bool canUnifyContoursToExterior(const PolygonContourConnect& connect, const PolygonContours<P>& contours)
-	{
-		return unify::canUnifyContoursToExterior(contours.exterior, connect.exteriorVertex, contours.interior[connect.index], connect.interiorVertex, contours.normal);
-	}
-
-	template <typename P = Point>
-	void storeConnectedPoints(std::unordered_set<P, Hasher<P>, Hasher<P>>& hubs, const std::vector<P>& exterior, size_t exteriorVertex, const std::vector<P>& interior, size_t interiorVertex)
-	{
-		hubs.insert(exterior[exteriorVertex]);
-		hubs.insert(interior[interiorVertex]);
-	}
-
-	template <typename P = Point>
-	void storeConnectedPoints(std::unordered_set<P, Hasher<P>, Hasher<P>>& hubs, const PolygonContourConnect& connect, const PolygonContours<P>& contours)
-	{
-		unify::storeConnectedPoints(hubs, contours.exterior, connect.exteriorVertex, contours.interior[connect.index], connect.interiorVertex);
-	}
-
-	template <typename P = Point>
-	PolygonContourConnect getClosestContourWithoutIntersectionOriginal(const std::vector<P>& exterior_polygon, const std::vector<std::vector<P>>& interior_polygons, const P& normal, const std::unordered_set<P, Hasher<P>, Hasher<P>>& exclude)
-	{
-		float minDistance(FLT_MAX);
-
-		PolygonContourConnect connect;
-
-		auto isExcluded = [&](const P& point) { return exclude.contains(point); };
-
-		for (size_t i = 0; i < interior_polygons.size(); ++i)
+		bool lineIntersectListOfCenters(const size_t exteriorVertex, const size_t polygon, const size_t vertex) const
 		{
-			const auto& interior_polygon = interior_polygons[i];
+			const auto& pointA = points[exteriorVertex];
+			const auto& pointB = polygons[polygon][vertex];
 
-			for (size_t j = 0; j < interior_polygon.size(); ++j)
+			for (size_t index = 0; index < listOfCenters.size(); ++index)
 			{
-				const auto& interior_point = interior_polygon[j];
+				const auto& list = listOfCenters[index];
 
-				if (isExcluded(interior_point)) continue;
+				if (list.size() < 2)
+					continue;
 
-				for (size_t n = 0; n < exterior_polygon.size(); ++n)
+				for (size_t i = 0; i < list.size() - 1; ++i)
 				{
-					const auto& exterior_point = exterior_polygon[n];
+					const auto centerItemIndex = list[i + 0];
+					const auto centerNextIndex = list[i + 1];
 
-					if (isExcluded(exterior_point)) continue;
-
-					const auto dist = distance2(interior_point, exterior_point);
-
-					if (dist >= minDistance)
-						continue;
-					if (lineIntersectPolygon<P>(exterior_polygon, normal, interior_point, exterior_point, false))
-						continue;
-					if (lineIntersectPolygon<P>(interior_polygons, normal, interior_point, exterior_point, true))
+					if (centerItemIndex == polygon || centerNextIndex == polygon)
 						continue;
 
-					connect.index = i;
-					connect.interiorVertex = j;
-					connect.exteriorVertex = n;
+					const auto& centerItem = centers[centerItemIndex];
+					const auto& centerNext = centers[centerNextIndex];
 
-					minDistance = dist;
+					const auto& centerNextPoint = polygons[centerNextIndex][centerNext.prev];
 
-					if (zero(dist)) return connect;
+					if (i == 0)
+					{
+						const auto& centerItemPoint = points[centerItem.next];
+
+						if (unify::lineIntersectLine(pointA, pointB, centerItemPoint, centerNextPoint, normal))
+							return true;
+					}
+					else
+					{
+						const auto& centerItemPoint = polygons[centerItemIndex][centerItem.next];
+
+						if (unify::lineIntersectLine(pointA, pointB, centerItemPoint, centerNextPoint, normal))
+							return true;
+					}
 				}
 			}
+
+			return false;
 		}
 
-		return connect;
-	}
-
-	template <typename P = Point>
-	PolygonContourConnect getClosestContourWithoutIntersection(const std::vector<P>& exterior_polygon, const std::vector<std::vector<P>>& interior_polygons, const P& normal, const std::unordered_set<P, Hasher<P>, Hasher<P>>& exclude)
-	{
-		using ConnectionWithDistance = std::pair<float, PolygonContourConnect>;
-
-		// Calculate the total number of potential connections
-		size_t totalConnections = 0;
-		for (const auto& interior_polygon : interior_polygons)
-			totalConnections += interior_polygon.size() * exterior_polygon.size();
-
-		// Static list for storing distances and connections
-		static std::vector<ConnectionWithDistance> distanceList;
-
-		// Resize only if needed
-		if (totalConnections > distanceList.size()) {
-			distanceList.resize(totalConnections); // Preallocate to maximum potential size
-		}
-
-		auto isExcluded = [&](const P& point) { return exclude.contains(point); };
-
-		// Populate the list directly
-		size_t index = 0;
-		for (size_t i = 0; i < interior_polygons.size(); ++i) {
-			const auto& interior_polygon = interior_polygons[i];
-
-			for (size_t j = 0; j < interior_polygon.size(); ++j) {
-				const auto& interior_point = interior_polygon[j];
-
-				if (isExcluded(interior_point)) continue;
-
-				for (size_t n = 0; n < exterior_polygon.size(); ++n) {
-					const auto& exterior_point = exterior_polygon[n];
-
-					if (isExcluded(exterior_point)) continue;
-
-					auto& connect = distanceList[index++];
-
-					connect.first = distance2(interior_point, exterior_point);
-					connect.second.index = i;
-					connect.second.interiorVertex = j;
-					connect.second.exteriorVertex = n;
-				}
-			}
-		}
-
-		// Sort only the valid portion of the list
-		std::sort(distanceList.begin(), distanceList.begin() + index,
-			[](const ConnectionWithDistance& a, const ConnectionWithDistance& b) {
-				return a.first < b.first;
-			});
-
-		// Iterate over the sorted list and test for intersections
-		for (size_t i = 0; i < index; ++i) {
-			const auto& [dist, connect] = distanceList[i];
-			const auto& interior_point = interior_polygons[connect.index][connect.interiorVertex];
-			const auto& exterior_point = exterior_polygon[connect.exteriorVertex];
-
-			if (!lineIntersectPolygon(exterior_polygon, normal, interior_point, exterior_point, false) &&
-				!lineIntersectPolygon(interior_polygons, normal, interior_point, exterior_point, true)) {
-				return connect; // Return the first valid connection
-			}
-		}
-
-		return {}; // Return empty connection if no valid connection is found
-	}
-
-	template <typename P = Point>
-	std::vector<PolygonContourConnect> collectContoursWithoutIntersection(const std::vector<P>& exterior_polygon, const std::vector<std::vector<P>>& interior_polygons, const P& normal, const std::unordered_set<P, Hasher<P>, Hasher<P>>& exclude)
-	{
-		// Map to store the closest contour for each exterior vertex
-		std::unordered_map<size_t, std::pair<PolygonContourConnect, float>> closestContours;
-
-		auto isExcluded = [&](const P& point) { return exclude.contains(point); };
-
-		// Iterate through interior polygons
-		for (size_t interiorIdx = 0; interiorIdx < interior_polygons.size(); ++interiorIdx)
+		bool lineIntersectListOfCenters(const size_t polygonA, const size_t vertexA, const size_t polygonB,
+		                                const size_t vertexB) const
 		{
-			const auto& interior_polygon = interior_polygons[interiorIdx];
+			const auto& pointA = polygons[polygonA][vertexA];
+			const auto& pointB = polygons[polygonB][vertexB];
 
-			// Iterate through vertices of the current interior polygon
-			for (size_t interiorVertexIdx = 0; interiorVertexIdx < interior_polygon.size(); ++interiorVertexIdx)
+			for (size_t index = 0; index < listOfCenters.size(); ++index)
 			{
-				const auto& interior_point = interior_polygon[interiorVertexIdx];
+				const auto& list = listOfCenters[index];
 
-				if (isExcluded(interior_point)) continue;
+				if (list.size() < 2)
+					continue;
 
-				// Iterate through vertices of the exterior polygon
-				for (size_t exteriorVertexIdx = 0; exteriorVertexIdx < exterior_polygon.size(); ++exteriorVertexIdx)
+				for (size_t i = 0; i < list.size() - 1; ++i)
 				{
-					const auto& exterior_point = exterior_polygon[exteriorVertexIdx];
+					const auto centerItemIndex = list[i + 0];
+					const auto centerNextIndex = list[i + 1];
 
-					if (isExcluded(exterior_point)) continue;
-
-					// Check for intersections
-					if (lineIntersectPolygon<P>(exterior_polygon, normal, interior_point, exterior_point))
-						continue;
-					if (lineIntersectPolygon<P>(interior_polygons, normal, interior_point, exterior_point, true))
+					if (centerItemIndex == polygonA || centerNextIndex == polygonA)
 						continue;
 
-					// Compute squared distance
-					float distance = distance2(interior_point, exterior_point);
+					if (centerItemIndex == polygonB || centerNextIndex == polygonB)
+						continue;
 
-					// Keep only the closest contour for this exterior vertex
-					if (!closestContours.contains(exteriorVertexIdx) || distance < closestContours[exteriorVertexIdx].second)
-						closestContours[exteriorVertexIdx] = { { interiorIdx, interiorVertexIdx, exteriorVertexIdx }, distance };
+					const auto& centerItem = centers[centerItemIndex];
+					const auto& centerNext = centers[centerNextIndex];
+
+					const auto& centerNextPoint = polygons[centerNextIndex][centerNext.prev];
+
+					if (i == 0)
+					{
+						const auto& centerItemPoint = points[centerItem.next];
+
+						if (unify::lineIntersectLine(pointA, pointB, centerItemPoint, centerNextPoint, normal))
+							return true;
+					}
+					else
+					{
+						const auto& centerItemPoint = polygons[centerItemIndex][centerItem.next];
+
+						if (unify::lineIntersectLine(pointA, pointB, centerItemPoint, centerNextPoint, normal))
+							return true;
+					}
+				}
+			}
+
+			return false;
+		}
+
+		void createListOfCenters()
+		{
+			listOfCenters.clear();
+			listOfCenters.resize(points.size());
+
+			std::unordered_map<size_t, NeighborLink> nearestNeighbors;
+
+			// Step 1: Propose each exterior point's first valid neighbor
+			for (size_t pointIndex = 0; pointIndex < points.size(); ++pointIndex)
+			{
+				const auto [_, centerIndex] = getNearestNeighbor(pointNeighbors, pointIndex);
+
+				if (centerIndex == invalidIndex)
+				{
+					points.exclude(pointIndex);
+					continue;
+				}
+
+				const auto vertexIndex = unify::getClosestVertex(polygons[centerIndex], points[pointIndex], normal);
+
+				if (vertexIndex == invalidIndex)
+				{
+					points.exclude(pointIndex);
+					continue;
+				}
+
+				const auto distance = unify::distance2(points[pointIndex], polygons[centerIndex][vertexIndex]);
+
+				if (nearestNeighbors.contains(centerIndex))
+				{
+					auto& neighbor = nearestNeighbors[centerIndex];
+
+					// Only replace if this candidate is closer
+					if (distance < neighbor.distance)
+					{
+						if (nearestVertexBetweenExteriorAndPolygonIntersectOtherPolygons(pointIndex, centerIndex,
+						                                                                 vertexIndex))
+						{
+							points.exclude(pointIndex);
+							continue;
+						}
+
+						neighbor = {distance, pointIndex, vertexIndex};
+					}
+					else
+					{
+						points.exclude(pointIndex);
+					}
+
+					continue;
+				}
+
+				// First candidate for this center
+				if (nearestVertexBetweenExteriorAndPolygonIntersectOtherPolygons(pointIndex, centerIndex, vertexIndex))
+				{
+					points.exclude(pointIndex);
+					continue;
+				}
+
+				nearestNeighbors[centerIndex] = {distance, pointIndex, vertexIndex};
+			}
+
+			if (nearestNeighbors.empty())
+				return;
+
+			// Step 2: Assign each winning exterior point to its center
+			for (const auto& [centerIndex, link] : nearestNeighbors)
+			{
+				if (centers.isExcluded(centerIndex))
+					continue;
+
+				const auto pointIndex = link.prev;
+				const auto vertexIndex = link.next;
+
+				if (points.isExcluded(pointIndex))
+					continue;
+
+				if (lineIntersectListOfCenters(pointIndex, centerIndex, vertexIndex))
+					continue;
+
+				auto& list = listOfCenters[pointIndex];
+
+				const auto centerBegin = centers.append(points[pointIndex]);
+
+				list.push_back(centerBegin);
+				list.push_back(centerIndex);
+
+				centers[centerBegin].next = pointIndex;
+				centers[centerIndex].prev = vertexIndex;
+
+				centers.exclude(centerBegin);
+				centers.exclude(centerIndex);
+			}
+		}
+
+		void extendListOfCenters()
+		{
+			bool continueExtend(false);
+
+			std::unordered_map<size_t, std::pair<size_t, NeighborLink>> nearestNeighbors;
+
+			// Step 1: Propose each last center point's first valid center neighbor
+			for (size_t indexOfList = 0; indexOfList < listOfCenters.size(); ++indexOfList)
+			{
+				if (points.isExcluded(indexOfList))
+					continue;
+
+				const auto& list = listOfCenters[indexOfList];
+
+				if (list.empty())
+					continue;
+
+				const auto prevCenterIndex = list.back();
+
+				const auto [_, nextCenterIndex] = getNearestNeighbor(centerNeighbors, prevCenterIndex);
+
+				if (nextCenterIndex == invalidIndex)
+				{
+					points.exclude(indexOfList); // List finish
+					continue;
+				}
+
+				const auto [prevVertexIndex, nextVertexIndex] =
+					unify::getClosestVertex(polygons[prevCenterIndex], polygons[nextCenterIndex], normal);
+
+				if (prevVertexIndex == invalidIndex || nextVertexIndex == invalidIndex)
+					continue;
+
+				continueExtend = true;
+
+				const auto distance = unify::distance2(polygons[prevCenterIndex][prevVertexIndex],
+				                                       polygons[nextCenterIndex][nextVertexIndex]);
+
+				if (nearestNeighbors.contains(nextCenterIndex))
+				{
+					auto& neighbor = nearestNeighbors[nextCenterIndex];
+
+					auto& [_, link] = neighbor;
+
+					// Only replace if this candidate is closer
+					if (distance >= link.distance)
+						continue;
+
+					if (nearestVertexBetweenPolygonsIntersectOtherPolygons(prevCenterIndex, prevVertexIndex,
+					                                                       nextCenterIndex, nextVertexIndex))
+						continue;
+
+					neighbor = {indexOfList, {distance, prevVertexIndex, nextVertexIndex}};
+
+					continue;
+				}
+
+				if (nearestVertexBetweenPolygonsIntersectOtherPolygons(prevCenterIndex, prevVertexIndex,
+				                                                       nextCenterIndex, nextVertexIndex))
+					continue;
+
+				// First candidate for this center
+				nearestNeighbors[nextCenterIndex] = {indexOfList, {distance, prevVertexIndex, nextVertexIndex}};
+			}
+
+			if (nearestNeighbors.empty())
+			{
+				if (continueExtend)
+					extendListOfCenters();
+
+				return;
+			}
+
+			continueExtend = false;
+
+			// Step 2: Assign each winning exterior point to its center
+			for (const auto& [nextCenterIndex, neighbor] : nearestNeighbors)
+			{
+				if (centers.isExcluded(nextCenterIndex))
+					continue;
+
+				const auto& [indexOfList, link] = neighbor;
+
+				if (points.isExcluded(indexOfList))
+					continue;
+
+				auto& list = listOfCenters[indexOfList];
+
+				const auto prevCenterIndex = list.back();
+
+				if (lineIntersectListOfCenters(nextCenterIndex, link.next, prevCenterIndex, link.prev))
+					continue;
+
+				continueExtend = true;
+
+				auto& prevCenter = centers[prevCenterIndex];
+
+				prevCenter.next = link.prev;
+
+				// Register and connect next center to links next
+				list.push_back(nextCenterIndex);
+
+				auto& nextCenter = centers[nextCenterIndex];
+
+				nextCenter.prev = link.next;
+
+				// Exclude this center (and polygon)
+				centers.exclude(nextCenterIndex);
+			}
+
+			if (!continueExtend && neighborListIsEmpty(centerNeighbors))
+				return;
+
+			extendListOfCenters();
+		}
+
+		static void makePolygonStartAtCenterPrev(std::vector<P>& polygon, Center<P>& center)
+		{
+			if (center.prev == 0)
+				return;
+
+			if (polygon.empty())
+				return;
+
+			const auto size = polygon.size();
+
+			if (center.prev >= size)
+				throw std::out_of_range("index out of range");
+
+			const auto pos = static_cast<iteratorPosition>(center.prev);
+
+			std::ranges::rotate(polygon, polygon.begin() + pos);
+
+			if (center.next != invalidIndex)
+				center.next = (center.next + size - center.prev) % size;
+
+			center.prev = 0;
+		}
+
+		void prepareCenter(std::vector<P>& polygon, Center<P>& center)
+		{
+			if (polygon.empty())
+				return;
+
+			makePolygonStartAtCenterPrev(polygon, center);
+
+			center.polygon.resize(polygon.size());
+
+			const auto indexOffset = static_cast<uint32_t>(unifyPoints.size());
+
+			for (auto& point : polygon)
+				unifyPoints.emplace_back(point);
+
+			std::iota(center.polygon.begin(), center.polygon.end(), indexOffset);
+
+			polygon.clear();
+		}
+
+		void prepareCenters()
+		{
+			unifyPoints = points.data();
+
+			for (const auto& list : listOfCenters)
+			{
+				if (list.empty())
+					continue;
+
+				// Initialize the first center
+				auto centerIndex = list[0];
+				auto& startCenter = centers[centerIndex];
+				startCenter.next = 0;
+				startCenter.polygon.emplace_back(static_cast<uint32_t>(centerIndex));
+
+				for (size_t index = 1; index < list.size(); index++)
+				{
+					centerIndex = list[index];
+
+					prepareCenter(polygons[centerIndex], centers[centerIndex]);
 				}
 			}
 		}
-		// Post-process closestContours to remove duplicate interior polygons
-		std::unordered_map<size_t, std::pair<PolygonContourConnect, float>> uniqueClosestContours; // Track unique interior polygons and their distances
 
-		for (const auto& [contour, distance] : closestContours | std::views::values)
+		void appendCenterPolygon(Center<P>& item, const iteratorPosition pos = 0)
 		{
-			if (!uniqueClosestContours.contains(contour.index) || distance < uniqueClosestContours[contour.index].second)
-				uniqueClosestContours[contour.index] = { contour, distance };
+			const auto front = item.polygon.front();
+
+			unifyPolygon.insert(unifyPolygon.end(), std::make_move_iterator(item.polygon.begin() + pos),
+			                    std::make_move_iterator(item.polygon.end()));
+
+			unifyPolygon.emplace_back(front);
+
+			item.polygon.clear();
 		}
 
-		// Collect all closest contours into a vector
-		std::vector<PolygonContourConnect> filteredContours;
-
-		for (const auto& [contour, distance] : uniqueClosestContours | std::views::values)
-			filteredContours.emplace_back(contour);
-
-		return filteredContours;
-	}
-
-	template <typename P = Point>
-	std::vector<PolygonContourConnect> collectContoursWithoutIntersection(const PolygonContours<P>& contours, const std::unordered_set<P, Hasher<P>, Hasher<P>>& exclude)
-	{
-		return collectContoursWithoutIntersection(contours.exterior, contours.interior, contours.normal, exclude);
-	}
-
-	//--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-
-	template <typename P = Point>
-	PolygonContourConnect getClosestContourWithoutIntersection(const PolygonContours<P>& contours, const std::unordered_set<P, Hasher<P>, Hasher<P>>& exclude)
-	{
-		return getClosestContourWithoutIntersectionOriginal(contours.exterior, contours.interior, contours.normal, exclude);
-	}
-
-	template <typename P = Point>
-	PolygonContourConnect getClosestContourWithoutIntersection(const PolygonContours<P>& contours)
-	{
-		return getClosestContourWithoutIntersection(contours, std::unordered_set<P, Hasher<P>, Hasher<P>>());
-	}
-
-	template <typename P = Point>
-	std::pair<size_t, size_t> getClosestPointWithoutIntersection(const std::vector<P>& polygonA, const std::vector<P>& polygonB, const P& normal, std::unordered_set<P, Hasher<P>, Hasher<P>>& exclude)
-	{
-		float minDistance(FLT_MAX);
-		std::pair result(SIZE_MAX, SIZE_MAX);
-
-		auto isExcluded = [&](const P& point) { return exclude.contains(point); };
-
-		for (size_t i = 0; i < polygonA.size(); ++i)
+		void unifyPolygonForward(Center<P>& item, const Center<P>& next)
 		{
-			const auto& pointA = polygonA[i];
+			if (item.prev != 0)
+				throw std::runtime_error("prev is not zero");
 
-			if (isExcluded(pointA)) continue;
+			if (item.next == invalidIndex)
+				throw std::runtime_error("next is not defined");
 
-			for (size_t j = 0; j < polygonB.size(); ++j)
+			if (item.next + 1 > item.polygon.size())
+				throw std::runtime_error("next out of range");
+
+			// Split polygon
+			if (item.next != 0)
 			{
-				const auto& pointB = polygonB[j];
+				const auto pos = static_cast<iteratorPosition>(item.next + 1);
 
-				if (isExcluded(pointB)) continue;
-
-				auto dist = distance2(pointA, pointB);
-
-				if (dist >= minDistance)
-					continue;
-				if (lineIntersectPolygon(polygonA, normal, pointA, pointB, false))
-					continue;
-				if (lineIntersectPolygon(polygonB, normal, pointA, pointB, true))
-					continue;
-
-				result = { i, j };
-				minDistance = dist;
+				unifyPolygon.insert(unifyPolygon.end(), item.polygon.begin(), item.polygon.begin() + pos);
+				return;
 			}
-		}
 
-		return result;
-	}
+			// This is a polygon that will not be split
+			// Have to check if we can add full polygon
+			// Check if polygon is to right of prev vector and next vector
 
-	template <typename P = Point>
-	bool removeHubAndMakeNewHub(std::vector<P>& polygon, const P& hub, const P& normal, std::unordered_set<P, Hasher<P>, Hasher<P>>& hubs)
-	{
-		std::pair<size_t, size_t> hubA, hubB;
+			const auto& prevPoint = unifyPoints[unifyPolygon.back()];
+			const auto& itemPoint = unifyPoints[item.polygon[item.next]];
+			const auto& nextPoint = unifyPoints[next.polygon[next.prev]];
 
-		if (!getConnectedIndexHub(polygon, hub, hubA, hubB))
-			return false;
+			const auto v = unify::subtract(nextPoint, itemPoint);
+			const auto u = unify::subtract(prevPoint, itemPoint);
 
-		auto hubA1 = polygon[hubA.first];
-		auto hubA2 = polygon[hubA.second];
-		auto hubB1 = polygon[hubB.first];
-		auto hubB2 = polygon[hubB.second];
+			const auto& headPoint = unifyPoints[item.polygon[1]];
+			const auto& tailPoint = unifyPoints[item.polygon.back()];
 
-		auto [polygonA, polygonB] = removeConnectedHub(polygon, hubA, hubB);
-		auto [indexA, indexB] = getClosestPointWithoutIntersection(polygonA, polygonB, normal, hubs);
+			// Check if second (headPoint) and last point (tailPoint) in
+			// polygon is in sector to the right. (last != first)
 
-		if (indexA == SIZE_MAX || indexB == SIZE_MAX)
-			return false;
-
-		storeConnectedPoints(hubs, polygonA, indexA, polygonB, indexB);
-		unifyContourToExterior(polygonA, indexA, polygonB, indexB);
-
-		swap(polygon, polygonA);
-
-		hubs.erase(hubA1);
-		hubs.erase(hubA2);
-		hubs.erase(hubB1);
-		hubs.erase(hubB2);
-
-		return true;
-	}
-
-	template <typename P = Point>
-	void connectImpossibleInteriorToExteriorPolygon(PolygonContours<P>& contours, std::unordered_set<P, Hasher<P>, Hasher<P>>& hubs)
-	{
-		auto& exterior = contours.exterior;
-		auto& interior = contours.interior;
-		auto& normal = contours.normal;
-
-		std::vector<std::vector<P>> polygons;
-
-		while (!contours.interior.empty())
-		{
-			auto connect = getClosestContourWithoutIntersection(contours);
-
-			if (!connect.found())
-				break;
-
-			if (canUnifyContoursToExterior(connect, contours))
+			if (unify::pointInSector(itemPoint, u, v, headPoint, normal) &&
+			    unify::pointInSector(itemPoint, u, v, tailPoint, normal))
 			{
-				const auto& p = exterior[connect.exteriorVertex];
+				// Set info for backward phase that we have only fixed point
+				// That means no splitting of the polygon. We can add polygon without split
+				item.next = item.prev = item.polygon.front();
 
-				if (!hubs.contains(p))
-					return;
-
-				if (!removeHubAndMakeNewHub(exterior, p, normal, hubs))
-					return;
-
-				connect = getClosestContourWithoutIntersection(contours, hubs);
-
-				if (!connect.found())
-					return;
-
-				storeConnectedPoints(hubs, connect, contours);
-				unifyContourToExterior(connect, contours);
+				// Append the full polygon because the polygon is fully in sector
+				appendCenterPolygon(item);
 			}
 			else
 			{
-				auto& polygon = contours.interior[connect.index];
-
-				polygons.emplace_back(std::move(polygon));
-
-				contours.interior.erase(contours.interior.begin() + connect.index);
+				// Only the polygon's starting point is added
+				// The full polygon will be created in the backward phase
+				unifyPolygon.emplace_back(item.polygon.front());
 			}
 		}
 
-		if (!contours.interior.empty())
-			throw std::runtime_error("interior vector is not empty");
+		void unifyPolygonBackward(Center<P>& item)
+		{
+			// Fixed point
+			if (item.polygon.empty() && item.next == item.prev)
+			{
+				unifyPolygon.emplace_back(static_cast<uint32_t>(item.next));
+				return;
+			}
 
-		contours.interior.swap(polygons);
-	}
+			// Split polygon
+			if (item.next != 0)
+			{
+				appendCenterPolygon(item, static_cast<iteratorPosition>(item.next));
+				return;
+			}
 
-	template <typename P = Point>
-	void connectAllInteriorToExteriorPolygon(PolygonContours<P>& contours)
-	{
-		if (contours.interior.empty()) return;
+			// Append polygon
+			if (!item.polygon.empty())
+			{
+				appendCenterPolygon(item);
+				return;
+			}
+
+			throw std::runtime_error("Empty polygon");
+		}
+
+		void unifyPolygons(const size_t listOfCentersIndex)
+		{
+			unifyPolygon.emplace_back(static_cast<uint32_t>(listOfCentersIndex));
+
+			const auto& list = listOfCenters[listOfCentersIndex];
+
+			if (list.size() < 2)
+				return;
+
+			for (size_t index = 1; index < list.size() - 1; ++index)
+			{
+				const auto centerItemIndex = list[index];
+				const auto centerNextIndex = list[index + 1];
+
+				auto& centerItem = centers[centerItemIndex];
+				auto& centerNext = centers[centerNextIndex];
+
+				unifyPolygonForward(centerItem, centerNext);
+			}
+
+			{
+				const size_t index = list.size() - 1;
+
+				const auto centerItemIndex = list[index];
+
+				auto& centerItem = centers[centerItemIndex];
+
+				appendCenterPolygon(centerItem);
+			}
+
+			for (size_t index = list.size() - 2; index > 0; --index)
+			{
+				const auto centerItemIndex = list[index];
+
+				auto& centerItem = centers[centerItemIndex];
+
+				unifyPolygonBackward(centerItem);
+			}
+
+			unifyPolygon.emplace_back(static_cast<uint32_t>(listOfCentersIndex));
+		}
+
+		void unifyPolygons()
+		{
+			for (size_t listOfCentersIndex = 0; listOfCentersIndex < listOfCenters.size(); ++listOfCentersIndex)
+				unifyPolygons(listOfCentersIndex);
+		}
+
+	  public:
+		P normal;
+		bool unifiedPolygon;
+		Points<P> points;
+		Points<Center<P>> centers;
 
 		std::vector<std::vector<P>> polygons;
+		std::vector<std::vector<size_t>> listOfCenters;
+		std::vector<std::deque<std::pair<float, size_t>>> pointNeighbors;
+		std::vector<std::deque<std::pair<float, size_t>>> centerNeighbors;
 
-		std::unordered_set<P, Hasher<P>, Hasher<P>> hubs;
+		std::vector<P> unifyPoints;
+		std::vector<uint32_t> unifyPolygon;
+	};
 
-		while (!contours.interior.empty())
+	template <typename P = Point>
+	std::pair<std::vector<uint32_t>, std::vector<P>> unifyContours(PolygonContours<P>& contours)
+	{
+		if (contours.empty())
 		{
-			auto connect = getClosestContourWithoutIntersection(contours, hubs);
-
-			if (!connect.found())
-				break;
-
-			if (canUnifyContoursToExterior(connect, contours))
-			{
-				storeConnectedPoints(hubs, connect, contours);
-				unifyContourToExterior(connect, contours);
-			}
-			else
-			{
-				auto& polygon = contours.interior[connect.index];
-
-				polygons.emplace_back(std::move(polygon));
-
-				contours.interior.erase(contours.interior.begin() + connect.index);
-			}
+			// TODO: is it necessary to return the points? Could they be const?
+			return {contours.unifyPolygon, contours.unifyPoints};
 		}
 
-		if (contours.interior.empty() && polygons.empty())
-			return;
+		const auto count = contours.polygons.size();
 
-		if (!contours.interior.empty())
-			connectImpossibleInteriorToExteriorPolygon(contours, hubs);
+		PolygonContours<P> rest(contours);
 
-		if (contours.interior.empty())
-			contours.interior.swap(polygons);
-		else
-			contours.interior.insert(contours.interior.end(), std::make_move_iterator(polygons.begin()), std::make_move_iterator(polygons.end()));
+		// A round that connects no hole will not connect one in the next round either. The holes
+		// that are left can not be reached, as a hole without area, and are left out.
+		if (rest.polygons.size() >= count)
+			return {rest.unifyPolygon, rest.unifyPoints};
+
+		return unifyContours(rest);
 	}
 
+	// The interior polygons must run the opposite way of the exterior polygon
 	template <typename P = Point>
-	void preparePolygons(std::vector<P>& exterior, std::vector<std::vector<P>>& interior, const P& normal)
+	std::pair<std::vector<uint32_t>, std::vector<P>> unifyContours(std::vector<P>& exteriorPolygon,
+	                                                               std::vector<std::vector<P>>& interiorPolygons,
+	                                                               const P& normal)
 	{
-		unify::removeConsecutiveEqualItems(exterior);
-		unify::makeClockwise(exterior, normal);
+		PolygonContours<P> contours(exteriorPolygon, interiorPolygons, normal);
 
-		for (auto& polygon : interior)
-		{
-			unify::removeConsecutiveEqualItems(polygon);
-			unify::makeCounterClockwise(polygon, normal);
-		}
-
-		unify::removeInvalidInterior(interior);
+		return unifyContours(contours);
 	}
 
 	template <typename P = Point>
-	std::vector<P> unifyContours(std::vector<P>& exterior, std::vector<std::vector<P>>& interior, const P& normal)
-	{
-		unify::preparePolygons(exterior, interior, normal);
-
-		PolygonContours<P> contours(std::move(exterior), std::move(interior), normal);
-
-		unify::connectAllInteriorToExteriorPolygon(contours);
-
-		return std::move(contours.exterior);
-	}
-
-	template <typename P = Point>
-	std::vector<P> unifyContours(std::vector<P>& exterior, std::vector<std::vector<P>>& interior)
+	std::pair<std::vector<uint32_t>, std::vector<P>> unifyContours(std::vector<P>& exterior,
+	                                                               std::vector<std::vector<P>>& interior)
 	{
 		const auto normal = unify::normalPolygon(exterior);
 
-		return std::move(unify::unifyContours(exterior, interior, normal));
+		return unify::unifyContours(exterior, interior, normal);
 	}
 
+	// The unified polygon as the points it runs through
 	template <typename P = Point>
 	std::vector<P> unify(const std::vector<P>& exterior, const std::vector<std::vector<P>>& interior)
 	{
 		auto copyExterior(exterior);
 		auto copyInterior(interior);
 
-		return std::move(unify::unifyContours(copyExterior, copyInterior));
+		const auto [polygon, points] = unify::unifyContours(copyExterior, copyInterior);
+
+		std::vector<P> unified;
+
+		unified.reserve(polygon.size());
+
+		for (const auto index : polygon)
+			unified.emplace_back(points[index]);
+
+		return unified;
 	}
 }
