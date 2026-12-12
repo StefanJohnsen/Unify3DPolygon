@@ -871,6 +871,10 @@ namespace unify
 			if (interiorPolygon.empty())
 				throw std::runtime_error("Empty interior points");
 
+			// The sector tests need the normal in the direction that normalPolygon gives the exterior polygon
+			if (unify::dot(unify::polygonAreaVector(exteriorPolygon), normal) < 0.0)
+				this->normal = unify::multiply(normal, -1.f);
+
 			processPolygons(exteriorPolygon, interiorPolygon);
 		}
 
@@ -1316,6 +1320,34 @@ namespace unify
 			return false;
 		}
 
+		// A bridge leaves an exterior point through the sector between the point's two edges, on the
+		// inside of the polygon. In a unified polygon the two points at the end of a bridge share a
+		// position, each with a sector of its own, and only one of them can take a new bridge.
+		bool bridgeInsideExterior(const size_t exteriorVertex, const P& bridgeEnd) const
+		{
+			const auto n = points.size();
+
+			const auto& item = points[exteriorVertex];
+
+			auto prevIndex = exteriorVertex;
+			auto nextIndex = exteriorVertex;
+
+			// The nearest points before and after that do not lie in the point itself
+			for (size_t i = 1; i < n && unify::equal(points[prevIndex], item); ++i)
+				prevIndex = prevIndex == 0 ? n - 1 : prevIndex - 1;
+
+			for (size_t i = 1; i < n && unify::equal(points[nextIndex], item); ++i)
+				nextIndex = unify::nextIndex(n, nextIndex);
+
+			if (prevIndex == exteriorVertex || nextIndex == exteriorVertex)
+				return true;
+
+			const auto u = unify::subtract(points[prevIndex], item);
+			const auto v = unify::subtract(points[nextIndex], item);
+
+			return unify::pointInSector(item, u, v, bridgeEnd, normal);
+		}
+
 		void createListOfCenters()
 		{
 			listOfCenters.clear();
@@ -1337,6 +1369,12 @@ namespace unify
 				const auto vertexIndex = unify::getClosestVertex(polygons[centerIndex], points[pointIndex], normal);
 
 				if (vertexIndex == invalidIndex)
+				{
+					points.exclude(pointIndex);
+					continue;
+				}
+
+				if (!bridgeInsideExterior(pointIndex, polygons[centerIndex][vertexIndex]))
 				{
 					points.exclude(pointIndex);
 					continue;
