@@ -1,32 +1,133 @@
-# Unify 3D Polygon
-
-Unify3DPolygon is a header-only file offering a template-based solution for unifying three-dimensional, non-complex polygons containing interior polygons. This solution is self-contained, requiring no external libraries except for the inclusion of the following standard libraries:
-
-- `<vector>`
-- `<unordered_set>`
-- `<algorithm>`
-- `<cmath>`
-- `<stdexcept>`
-- `<limits>`
-- `<iterator>`
-- `<utility>`
-- `<functional>`
+# Unify 3D polygon
+A header-only file providing a template-based solution for unifying a three-dimensional non-complex polygon with its interior polygons (holes) into one single polygon. Every hole is connected through a bridge, which is useful before triangulation and other algorithms that expect a polygon without holes. This solution is self-contained and does not rely on external libraries, with the only dependency being the C++ standard library.
 
 ### Compatibility and Dependencies
-- C++ 11 Standard and above
+- C++ 20 Standard and above
 - Standard Template Library (STL)
 
+![A plate with 966 holes, before and after unify](pictures/pic-01.png)
+*A plate with 966 holes, before and after `unify`. The 967 polygons become one polygon, where every hole is connected through a bridge that is walked once in each direction.*
+
 ### Supported polygons
-The solution works for all kinds of 3D non-complex polygons, concave or convex, open or closed. The routine does not produce new vertices to triangulate the polygon.
+The solution works for all kinds of 3D non-complex polygons, concave or convex, open or closed.
+
+- The polygon and its holes must lie in the same plane. The plane can have any orientation in 3D.
+- The holes must run the opposite way of the exterior polygon.
+- A hole inside another hole is left out.
+- No new vertices are produced. The unified polygon has the vertices it was given, plus two for each hole, since a bridge visits both of its end points twice.
 
 ### OS Support
 - Windows
 - Linux
 - macOS
 
-## Usage
+### Usage
 Copy `UnifyPolygon.h` to your project and include the file.
-  
+
+```cpp
+#include <iostream>
+#include "UnifyPolygon.h"
+
+int main()
+{
+	// The exterior polygon
+	std::vector<unify::Point> exterior;
+
+	exterior.emplace_back(0.0f, 0.0f, 0.0f);
+	exterior.emplace_back(10.0f, 0.0f, 0.0f);
+	exterior.emplace_back(10.0f, 10.0f, 0.0f);
+	exterior.emplace_back(0.0f, 10.0f, 0.0f);
+
+	// A hole, running the opposite way of the exterior
+	std::vector<unify::Point> hole;
+
+	hole.emplace_back(4.0f, 4.0f, 0.0f);
+	hole.emplace_back(4.0f, 6.0f, 0.0f);
+	hole.emplace_back(6.0f, 6.0f, 0.0f);
+	hole.emplace_back(6.0f, 4.0f, 0.0f);
+
+	const std::vector<std::vector<unify::Point>> interior = { hole };
+
+	const auto polygon = unify::unify(exterior, interior);
+
+	for (const auto& p : polygon)
+		std::cout << p.x << " " << p.y << " " << p.z << "\n";
+
+	return 0;
+}
+```
+
+The unified polygon starts in the exterior, walks the bridge to the hole, goes around the hole, walks the bridge back and finishes the exterior:
+
+```
+0 0 0
+4 4 0
+4 6 0
+6 6 0
+6 4 0
+4 4 0
+0 0 0
+10 0 0
+10 10 0
+0 10 0
+```
+
+`unify::unify` expects at least one hole, and throws `std::runtime_error` when the exterior polygon or the list of holes is empty.
+
+The functions are templates, so your own point type can be used instead of `unify::Point`. It needs public `x`, `y` and `z` members of type `float`, and must be constructible from three of them, like `struct Vec3 { float x, y, z; };`.
+
+`unify::unifyContours` returns the unified polygon as indices into a list of points instead, which avoids the duplicated points. It takes over the polygons it is given and leaves them empty.
+
+## Practical example (triangulate a plate with 966 holes)
+A triangulation routine expects one polygon without holes. That is what `unify` returns, so the unified polygon can be passed straight on to [Triangulate3DPolygon](https://github.com/StefanJohnsen/Triangulate3DPolygon), which triangulates a 3D polygon by cutting ears.
+
+The plate in the picture above is used as the test. It is stored in a Wavefront OBJ file, where the first face is the exterior polygon and the other 966 faces are its holes. The file is read with [WavefrontOBJ](https://github.com/StefanJohnsen/WavefrontOBJ).
+
+```cpp
+#include <iostream>
+#include "WavefrontOBJ.h"
+#include "UnifyPolygon.h"
+#include "TriangulatePolygon.h"
+
+static std::string file = R"(C:\temp\plate.obj)";
+
+using Point = triangulate::Point;
+
+int main()
+{
+	std::vector<std::vector<Point>> polygons;
+
+	if (obj::loadPolygons(file, polygons) < 2)
+		return 1;
+
+	// The first polygon is the exterior, the others are its holes
+	const std::vector<Point> exterior = polygons.front();
+	const std::vector<std::vector<Point>> interior(polygons.begin() + 1, polygons.end());
+
+	const auto polygon = unify::unify(exterior, interior);
+
+	std::cout << "Polygon with " << interior.size() << " holes unified into " << polygon.size() << " points." << std::endl;
+
+	const auto triangles = triangulate::triangulate(polygon);
+
+	std::cout << "Polygon triangulated into " << triangles.size() << " triangles." << std::endl;
+
+	return 0;
+}
+```
+Output:
+```
+Polygon with 966 holes unified into 11883 points.
+Polygon triangulated into 11881 triangles.
+```
+
+A polygon with `n` points is cut into `n - 2` triangles, so the 11,883 points of the unified plate give 11,881 triangles. Together they cover the plate exactly and leave every hole open.
+
+![The unified plate triangulated into 11,881 triangles](pictures/pic-02.png)
+*The unified plate triangulated into 11,881 triangles. A bridge has no area, so it is left as an edge between two triangles.*
+
+Both headers are given the same point type, here `triangulate::Point`. A point type of your own works as well. `unify::Point` can not be passed to `triangulate::triangulate`, since the two namespaces hold helper functions with the same names and the calls become ambiguous.
+
 ## References
 The following sources have been utilized in the development of this solution.
 
