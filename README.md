@@ -5,8 +5,8 @@ A header-only file providing a template-based solution for unifying a three-dime
 - C++ 20 Standard and above
 - Standard Template Library (STL)
 
-![A plate with 966 holes, before and after unify](pictures/pic-01.png)
-*A plate with 966 holes, before and after `unify`. The 967 polygons become one polygon, where every hole is connected through a bridge that is walked once in each direction.*
+![A plate with 50 holes, before and after unify](pictures/pic-01.png)
+*A plate with 50 holes, before and after `unify`. The 51 polygons become one polygon, where every hole is connected through a bridge that is walked once in each direction.*
 
 ### Supported polygons
 The solution works for all kinds of 3D non-complex polygons, concave or convex, open or closed.
@@ -78,10 +78,14 @@ The functions are templates, so your own point type can be used instead of `unif
 
 `unify::unifyContours` returns the unified polygon as indices into a list of points instead, which avoids the duplicated points. It takes over the polygons it is given and leaves them empty.
 
-## Practical example (triangulate a plate with 966 holes)
+## Practical example (triangulate a plate with 50 holes)
 A triangulation routine expects one polygon without holes. That is what `unify` returns, so the unified polygon can be passed straight on to [Triangulate3DPolygon](https://github.com/StefanJohnsen/Triangulate3DPolygon), which triangulates a 3D polygon by cutting ears.
 
-The plate in the picture above is used as the test. It is stored in a Wavefront OBJ file, where the first face is the exterior polygon and the other 966 faces are its holes. The file is read with [WavefrontOBJ](https://github.com/StefanJohnsen/WavefrontOBJ).
+The plate in the picture above is used as the test.
+
+- [plate.obj](plate.obj) — a plate with 50 holes, where the first face is the exterior polygon and the other 50 faces are its holes
+
+Download/copy plate.obj to a location on your machine (e.g. C:\temp\plate.obj) and run the example below. The file is read with [WavefrontOBJ](https://github.com/StefanJohnsen/WavefrontOBJ).
 
 ```cpp
 #include <iostream>
@@ -117,14 +121,14 @@ int main()
 ```
 Output:
 ```
-Polygon with 966 holes unified into 11883 points.
-Polygon triangulated into 11881 triangles.
+Polygon with 50 holes unified into 527 points.
+Polygon triangulated into 525 triangles.
 ```
 
-A polygon with `n` points is cut into `n - 2` triangles, so the 11,883 points of the unified plate give 11,881 triangles. Together they cover the plate exactly and leave every hole open.
+A polygon with `n` points is cut into `n - 2` triangles, so the 527 points of the unified plate give 525 triangles. Together they cover the plate exactly and leave every hole open.
 
-![The unified plate triangulated into 11,881 triangles](pictures/pic-02.png)
-*The unified plate triangulated into 11,881 triangles. A bridge has no area, so it is left as an edge between two triangles.*
+![The unified plate triangulated into 525 triangles](pictures/pic-02.png)
+*The unified plate triangulated into 525 triangles. A bridge has no area, so it is left as an edge between two triangles.*
 
 Both headers are given the same point type, here `triangulate::Point`. A point type of your own works as well. `unify::Point` can not be passed to `triangulate::triangulate`, since the two namespaces hold helper functions with the same names and the calls become ambiguous.
 

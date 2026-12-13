@@ -396,3 +396,6 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# The plate used by the example in README is a Wavefront OBJ file, not an object file
+!plate.obj
