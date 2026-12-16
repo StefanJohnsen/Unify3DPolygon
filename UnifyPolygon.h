@@ -1100,37 +1100,46 @@ namespace unify
             return nearest;
         }
 
-		void computeCenterCenterNeighbors()
-		{
-			centerNeighbors.clear();
-			centerNeighbors.resize(centers.size());
+        void computeCenterCenterNeighbors()
+        {
+            centerNeighbors.clear();
+            centerNeighbors.resize(centers.size());
 
-			for (size_t i = 0; i < centers.size(); ++i)
-			{
-				const P& ci = centers[i];
+            std::vector<std::pair<float, size_t>> sorted;
+            sorted.reserve(centers.size());
 
-				std::vector<std::pair<float, size_t>> sorted;
+            for (size_t i = 0; i < centers.size(); ++i)
+            {
+                const P& ci = centers[i];
+                sorted.clear();
 
-				for (size_t j = 0; j < centers.size(); ++j)
-				{
-					if (i == j)
-						continue;
+                for (size_t j = 0; j < centers.size(); ++j)
+                {
+                    if (i == j)
+                        continue;
 
-					const P& cj = centers[j];
+                    const P& cj = centers[j];
+                    sorted.emplace_back(unify::distance2(ci, cj), j);
+                }
 
-					if (unify::lineIntersectPolygon(points.data(), ci, cj, normal, false, false, false))
-						continue;
+                std::ranges::sort(sorted);
 
-					sorted.emplace_back(unify::distance2(ci, cj), j);
-				}
-
-				std::ranges::sort(sorted);
-
-				auto& list = centerNeighbors[i];
-				for (const auto& entry : sorted)
+                auto& list = centerNeighbors[i];
+                for (const auto& entry : sorted)
                     list.push_back(entry.second);
-			}
-		}
+            }
+        }
+
+        // Test visibility only when a candidate is needed. Its hole may already be connected.
+        bool isVisibleNeighbor(const size_t index, const size_t neighbor) const
+        {
+            if (centers.isExcluded(neighbor))
+                return false;
+
+            const P& ci = centers[index];
+            const P& cj = centers[neighbor];
+            return !unify::lineIntersectPolygon(points.data(), ci, cj, normal, false, false, false);
+        }
 
         size_t getNearestNeighbor(std::vector<std::deque<size_t>>& list, const size_t index) const
         {
@@ -1142,7 +1151,7 @@ namespace unify
 
                 neighborList.pop_front();
 
-                if (centers.isExcluded(neighbor))
+                if (!isVisibleNeighbor(index, neighbor))
                     continue;
 
                 return neighbor;
@@ -1155,10 +1164,8 @@ namespace unify
         {
             for (const auto centerIndex : list[index])
             {
-                if (centers.isExcluded(centerIndex))
-                    continue;
-
-                return false;
+                if (isVisibleNeighbor(index, centerIndex))
+                    return false;
             }
 
             return true;
