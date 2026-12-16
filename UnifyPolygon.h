@@ -199,20 +199,26 @@ namespace unify
 		return unify::magnitude2(unify::subtract(p, q));
 	}
 
-	template <typename T = Point>
-	T normalize(const T& p)
-	{
-		const double x = p.x;
-		const double y = p.y;
-		const double z = p.z;
+    template <typename T = Point>
+    T normalize(const T& p)
+    {
+        const double x = p.x;
+        const double y = p.y;
+        const double z = p.z;
 
-		const double m = unify::magnitude(x, y, z);
+        const auto length = unify::magnitude(x, y, z);
 
-		if (unify::zero(m))
-			return p;
+        if (length == 0.0)
+            return p;
 
-		return {static_cast<float>(x / m), static_cast<float>(y / m), static_cast<float>(z / m)};
-	}
+        const auto invLength = 1.0 / length;
+
+        return {
+            static_cast<decltype(p.x)>(x * invLength),
+            static_cast<decltype(p.y)>(y * invLength),
+            static_cast<decltype(p.z)>(z * invLength)
+        };
+    }
 
 	template <typename T = Point>
 	double dot(const T& u, const T& v)
