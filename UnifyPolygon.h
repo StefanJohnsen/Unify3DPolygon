@@ -235,9 +235,9 @@ namespace unify
 		const double vy = v.y;
 		const double vz = v.z;
 
-		const auto x = static_cast<float>(uy * vz - uz * vy);
-		const auto y = static_cast<float>(uz * vx - ux * vz);
-		const auto z = static_cast<float>(ux * vy - uy * vx);
+        const auto x = static_cast<decltype(u.x)>(uy * vz - uz * vy);
+        const auto y = static_cast<decltype(u.y)>(uz * vx - ux * vz);
+        const auto z = static_cast<decltype(u.z)>(ux * vy - uy * vx);
 
 		return {x, y, z};
 	}
@@ -249,22 +249,17 @@ namespace unify
 		NoTurn = 0
 	};
 
-	template <typename T = Point>
+    template <typename T = Point>
     TurnDirection turn(const T& p, const T& u, const T& n, const T& q)
-	{
-        if (unify::equal(p, q))
-			return TurnDirection::NoTurn;
+    {
+        const auto v = unify::subtract(q, p);
+        const auto dot = unify::dot(unify::cross(v, u), n);
 
-		const auto v = unify::subtract(q, p);
-		const auto dot = unify::dot(unify::cross(v, u), n);
+        if (dot * dot <= epsilon2 * unify::dot(u, u))
+            return TurnDirection::NoTurn;
 
-        if (dot > +epsilon)
-			return TurnDirection::Right;
-        if (dot < -epsilon)
-			return TurnDirection::Left;
-
-		return TurnDirection::NoTurn;
-	}
+        return dot > 0.0 ? TurnDirection::Right : TurnDirection::Left;
+    }
 
 	template <typename T = Point>
 	size_t sizePolygon(const std::vector<T>& polygon)
@@ -453,11 +448,6 @@ namespace unify
             return {p.x, p.y, p.z};
         }
 
-        inline Vector cross(const Vector& u, const Vector& v)
-        {
-            return {u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
-        }
-
         inline bool separated(double a, double b, double c, double d)
         {
             // Each segment may extend by epsilon at its endpoint.
@@ -480,14 +470,14 @@ namespace unify
             return false;
 
         // The cross product avoids subtracting nearly equal dot products at shallow angles.
-        const auto n = detail::cross(u, v);
+        const auto n = unify::cross(u, v);
         const auto denom = unify::dot(n, n);
         if (denom <= epsilon2 * uu * vv)
             return false;
 
         const auto offset = unify::subtract(detail::asDouble(p2), detail::asDouble(p1));
-        t1 = unify::dot(detail::cross(offset, v), n) / denom;
-        t2 = unify::dot(detail::cross(offset, u), n) / denom;
+        t1 = unify::dot(unify::cross(offset, v), n) / denom;
+        t2 = unify::dot(unify::cross(offset, u), n) / denom;
         return true;
     }
 
