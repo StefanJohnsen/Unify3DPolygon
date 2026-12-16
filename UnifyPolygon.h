@@ -404,22 +404,20 @@ namespace unify
 	//-------------------------------------------------------------------------------------------------------
 
 	// Tests whether point q lies inside the sector at p that is swept from vector u to vector v
-	template <typename T = Point>
-	bool pointInSector(const T& p, const T& u, const T& v, const T& q, const T& normal)
-	{
-		const auto dq = unify::subtract(q, p);
+    template <typename T = Point>
+    bool pointInSector(const T& p, const T& u, const T& v, const T& q, const T& normal)
+    {
+        if (unify::equal(p, q))
+            return true;
 
-		if (unify::zero(dq))
-			return true;
+        const auto insideU = unify::turn(p, u, normal, q) != TurnDirection::Right;
+        const auto insideV = unify::turn(p, v, normal, q) != TurnDirection::Left;
 
-		const auto dotLeft = unify::dot(unify::cross(dq, v), normal);  // is q left of v?
-		const auto dotRight = unify::dot(unify::cross(u, dq), normal); // is q right of u?
+        if (unify::dot(unify::cross(u, v), normal) < 0.0) // Reflex sector
+            return insideU || insideV;
 
-		if (unify::dot(unify::cross(u, v), normal) < 0.0) // true -> reflex
-			return dotLeft >= -epsilon || dotRight >= -epsilon;
-
-		return dotLeft >= -epsilon && dotRight >= -epsilon;
-	}
+        return insideU && insideV;
+    }
 
 	// A vector at right angles to the normal
 	template <typename T = Point>
