@@ -13,10 +13,10 @@
  */
 
 #include <vector>
-#include <deque>
 #include <unordered_map>
 #include <algorithm>
 #include <numeric>
+#include <ranges>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -1124,8 +1124,10 @@ namespace unify
 
                 std::ranges::sort(sorted);
 
+                // Store the nearest neighbor last so it can be removed with pop_back().
                 auto& list = centerNeighbors[i];
-                for (const auto& entry : sorted)
+                list.reserve(sorted.size());
+                for (const auto& entry : sorted | std::views::reverse)
                     list.push_back(entry.second);
             }
         }
@@ -1141,15 +1143,15 @@ namespace unify
             return !unify::lineIntersectPolygon(points.data(), ci, cj, normal, false, false, false);
         }
 
-        size_t getNearestNeighbor(std::vector<std::deque<size_t>>& list, const size_t index) const
+        size_t getNearestNeighbor(std::vector<std::vector<size_t>>& list, const size_t index) const
         {
             auto& neighborList = list[index];
 
             while (!neighborList.empty())
             {
-                const auto neighbor = neighborList.front();
+                const auto neighbor = neighborList.back();
 
-                neighborList.pop_front();
+                neighborList.pop_back();
 
                 if (!isVisibleNeighbor(index, neighbor))
                     continue;
@@ -1160,9 +1162,9 @@ namespace unify
             return invalidIndex;
         }
 
-        bool neighborListIsEmpty(const std::vector<std::deque<size_t>>& list, const size_t index) const
+        bool neighborListIsEmpty(const std::vector<std::vector<size_t>>& list, const size_t index) const
         {
-            for (const auto centerIndex : list[index])
+            for (const auto centerIndex : list[index] | std::views::reverse)
             {
                 if (isVisibleNeighbor(index, centerIndex))
                     return false;
@@ -1171,7 +1173,7 @@ namespace unify
             return true;
         }
 
-        bool neighborListIsEmpty(const std::vector<std::deque<size_t>>& list) const
+        bool neighborListIsEmpty(const std::vector<std::vector<size_t>>& list) const
 		{
 			for (size_t index = 0; index < list.size(); ++index)
 			{
@@ -1784,6 +1786,8 @@ namespace unify
 				unifyPolygons(listOfCentersIndex);
 		}
 
+        std::vector<std::vector<size_t>> centerNeighbors;
+
 	  public:
 		P normal;
 		bool unifiedPolygon;
@@ -1792,7 +1796,6 @@ namespace unify
 
 		std::vector<std::vector<P>> polygons;
 		std::vector<std::vector<size_t>> listOfCenters;
-        std::vector<std::deque<size_t>> centerNeighbors;
 
 		std::vector<P> unifyPoints;
 		std::vector<uint32_t> unifyPolygon;
