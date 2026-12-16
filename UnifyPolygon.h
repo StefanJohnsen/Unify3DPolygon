@@ -947,7 +947,7 @@ namespace unify
 
 			centers.set(std::move(polygonCenters));
 
-			computeCenterCenterNeighbors();
+            centerNeighbors.resize(centers.size());
 
 			createListOfCenters();
 
@@ -1100,36 +1100,29 @@ namespace unify
             return nearest;
         }
 
-        void computeCenterCenterNeighbors()
+        // Build the list once, when the hole joins a chain and is excluded as a target.
+        void computeCenterNeighbors(const size_t index)
         {
-            centerNeighbors.clear();
-            centerNeighbors.resize(centers.size());
-
             std::vector<std::pair<float, size_t>> sorted;
-            sorted.reserve(centers.size());
+            sorted.reserve(centerNeighbors.size());
 
-            for (size_t i = 0; i < centers.size(); ++i)
+            const P& center = centers[index];
+            for (size_t i = 0; i < centerNeighbors.size(); ++i)
             {
-                const P& ci = centers[i];
-                sorted.clear();
+                if (centers.isExcluded(i))
+                    continue;
 
-                for (size_t j = 0; j < centers.size(); ++j)
-                {
-                    if (i == j)
-                        continue;
-
-                    const P& cj = centers[j];
-                    sorted.emplace_back(unify::distance2(ci, cj), j);
-                }
-
-                std::ranges::sort(sorted);
-
-                // Store the nearest neighbor last so it can be removed with pop_back().
-                auto& list = centerNeighbors[i];
-                list.reserve(sorted.size());
-                for (const auto& entry : sorted | std::views::reverse)
-                    list.push_back(entry.second);
+                const P& neighbor = centers[i];
+                sorted.emplace_back(unify::distance2(center, neighbor), i);
             }
+
+            std::ranges::sort(sorted);
+
+            // Store the nearest neighbor last so it can be removed with pop_back().
+            auto& list = centerNeighbors[index];
+            list.reserve(sorted.size());
+            for (const auto& entry : sorted | std::views::reverse)
+                list.push_back(entry.second);
         }
 
         // Test visibility only when a candidate is needed. Its hole may already be connected.
@@ -1164,6 +1157,18 @@ namespace unify
 
         bool neighborListIsEmpty(const std::vector<std::vector<size_t>>& list, const size_t index) const
         {
+            // An unconnected hole has no list yet. Check visibility without sorting its neighbors.
+            if (!centers.isExcluded(index))
+            {
+                for (size_t i = 0; i < list.size(); ++i)
+                {
+                    if (i != index && isVisibleNeighbor(index, i))
+                        return false;
+                }
+
+                return true;
+            }
+
             for (const auto centerIndex : list[index] | std::views::reverse)
             {
                 if (isVisibleNeighbor(index, centerIndex))
@@ -1460,6 +1465,7 @@ namespace unify
 
 				centers.exclude(centerBegin);
 				centers.exclude(centerIndex);
+                computeCenterNeighbors(centerIndex);
 			}
 		}
 
@@ -1571,6 +1577,7 @@ namespace unify
 
 				// Exclude this center (and polygon)
 				centers.exclude(nextCenterIndex);
+                computeCenterNeighbors(nextCenterIndex);
 			}
 
 			if (!continueExtend && neighborListIsEmpty(centerNeighbors))
