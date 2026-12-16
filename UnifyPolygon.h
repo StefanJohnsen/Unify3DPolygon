@@ -19,6 +19,7 @@
 #include <numeric>
 #include <ranges>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <limits>
@@ -588,7 +589,7 @@ namespace unify
 
 	// The area-weighted centroid of a planar polygon, from a triangle fan
 	template <typename P = Point>
-	P centroidPolygon(const std::vector<P>& polygon)
+	P centroidPolygon(const std::vector<P>& polygon, const P& normal)
 	{
 		const auto n = polygon.size();
 
@@ -604,7 +605,7 @@ namespace unify
 		}
 
 		const auto& origin = polygon[0];
-		auto totalArea = 0.0f;
+		auto totalArea = 0.0;
 		P weightedSum = {};
 
 		for (size_t i = 1; i < n - 1; ++i)
@@ -615,17 +616,17 @@ namespace unify
 			const auto u = unify::subtract(p, origin);
 			const auto v = unify::subtract(q, origin);
 
-			const auto area = 0.5f * unify::magnitude(unify::cross(u, v));
+			const auto area = 0.5f * unify::dot(unify::cross(u, v), normal);
 			const auto triCentroid = unify::divide(unify::add(unify::add(origin, p), q), 3.0f);
 
-			weightedSum = unify::add(weightedSum, unify::multiply(triCentroid, area));
+			weightedSum = unify::add(weightedSum, unify::multiply(triCentroid, static_cast<float>(area)));
 			totalArea += area;
 		}
 
 		if (unify::zero(totalArea))
 			return {};
 
-		return unify::divide(weightedSum, totalArea);
+		return unify::divide(weightedSum, static_cast<float>(totalArea));
 	}
 
 	template <typename P = Point>
@@ -943,7 +944,7 @@ namespace unify
 			polygonCenters.reserve(polygons.size());
 
 			for (const auto& polygon : polygons)
-				polygonCenters.emplace_back(unify::centroidPolygon(polygon));
+				polygonCenters.emplace_back(unify::centroidPolygon(polygon, normal));
 
 			centers.set(std::move(polygonCenters));
 
@@ -1348,6 +1349,48 @@ namespace unify
 			return unify::pointInSector(item, u, v, bridgeEnd, normal);
 		}
 
+        // A concave hole can have a visible vertex even when its centroid is outside the exterior.
+        size_t findBridge(NeighborLink& link) const
+        {
+            for (size_t i = 0; i < points.size(); ++i)
+            {
+                if (points.isExcluded(i))
+                    continue;
+
+                const auto& p = points[i];
+                auto centerIndex = invalidIndex;
+
+                for (size_t j = 0; j < polygons.size(); ++j)
+                {
+                    const auto& polygon = polygons[j];
+                    for (size_t k = 0; k < polygon.size(); ++k)
+                    {
+                        const auto& q = polygon[k];
+                        const auto distance = unify::distance2(p, q);
+                        if (centerIndex != invalidIndex && distance >= link.distance)
+                            continue;
+
+                        if (unify::equal(p, q) || !bridgeInsideExterior(i, q))
+                            continue;
+
+                        if (unify::lineIntersectPolygon(polygon, q, p, normal, true, false, false))
+                            continue;
+
+                        if (nearestVertexBetweenExteriorAndPolygonIntersectOtherPolygons(i, j, k))
+                            continue;
+
+                        centerIndex = j;
+                        link = {distance, i, k};
+                    }
+                }
+
+                if (centerIndex != invalidIndex)
+                    return centerIndex;
+            }
+
+            return invalidIndex;
+        }
+
 		void createListOfCenters()
 		{
 			listOfCenters.clear();
@@ -1360,64 +1403,37 @@ namespace unify
 			{
 				const auto [_, centerIndex] = getNearestNeighbor(pointNeighbors, pointIndex);
 
-				if (centerIndex == invalidIndex)
-				{
-					points.exclude(pointIndex);
-					continue;
-				}
+                if (centerIndex == invalidIndex)
+                    continue;
 
-				const auto vertexIndex = unify::getClosestVertex(polygons[centerIndex], points[pointIndex], normal);
+                const auto& polygon = polygons[centerIndex];
+                const auto vertexIndex = unify::getClosestVertex(polygon, points[pointIndex], normal);
+                if (vertexIndex == invalidIndex)
+                    continue;
 
-				if (vertexIndex == invalidIndex)
-				{
-					points.exclude(pointIndex);
-					continue;
-				}
+                if (!bridgeInsideExterior(pointIndex, polygon[vertexIndex]))
+                    continue;
 
-				if (!bridgeInsideExterior(pointIndex, polygons[centerIndex][vertexIndex]))
-				{
-					points.exclude(pointIndex);
-					continue;
-				}
+                const auto distance = unify::distance2(points[pointIndex], polygon[vertexIndex]);
+                const auto neighbor = nearestNeighbors.find(centerIndex);
+                if (neighbor != nearestNeighbors.end() && distance >= neighbor->second.distance)
+                    continue;
 
-				const auto distance = unify::distance2(points[pointIndex], polygons[centerIndex][vertexIndex]);
+                if (nearestVertexBetweenExteriorAndPolygonIntersectOtherPolygons(pointIndex, centerIndex, vertexIndex))
+                    continue;
 
-				if (nearestNeighbors.contains(centerIndex))
-				{
-					auto& neighbor = nearestNeighbors[centerIndex];
+                nearestNeighbors[centerIndex] = {distance, pointIndex, vertexIndex};
+            }
 
-					// Only replace if this candidate is closer
-					if (distance < neighbor.distance)
-					{
-						if (nearestVertexBetweenExteriorAndPolygonIntersectOtherPolygons(pointIndex, centerIndex,
-						                                                                 vertexIndex))
-						{
-							points.exclude(pointIndex);
-							continue;
-						}
+            if (nearestNeighbors.empty())
+            {
+                NeighborLink link{};
+                const auto centerIndex = findBridge(link);
+                if (centerIndex == invalidIndex)
+                    return;
 
-						neighbor = {distance, pointIndex, vertexIndex};
-					}
-					else
-					{
-						points.exclude(pointIndex);
-					}
-
-					continue;
-				}
-
-				// First candidate for this center
-				if (nearestVertexBetweenExteriorAndPolygonIntersectOtherPolygons(pointIndex, centerIndex, vertexIndex))
-				{
-					points.exclude(pointIndex);
-					continue;
-				}
-
-				nearestNeighbors[centerIndex] = {distance, pointIndex, vertexIndex};
-			}
-
-			if (nearestNeighbors.empty())
-				return;
+                nearestNeighbors[centerIndex] = link;
+            }
 
 			// Step 2: Assign each winning exterior point to its center
 			for (const auto& [centerIndex, link] : nearestNeighbors)
