@@ -17,7 +17,6 @@
 #include <unordered_map>
 #include <algorithm>
 #include <numeric>
-#include <ranges>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -1100,7 +1099,7 @@ namespace unify
 
 				auto& list = pointNeighbors[i];
 				for (const auto& entry : sorted)
-					list.push_back(entry);
+                    list.push_back(entry.second);
 			}
 		}
 
@@ -1132,50 +1131,43 @@ namespace unify
 
 				auto& list = centerNeighbors[i];
 				for (const auto& entry : sorted)
-					list.push_back(entry);
+                    list.push_back(entry.second);
 			}
 		}
 
-		std::pair<float, size_t> getNearestNeighbor(std::vector<std::deque<std::pair<float, size_t>>>& list,
-		                                            const size_t index) const
-		{
-			auto& neighborList = list[index];
+        size_t getNearestNeighbor(std::vector<std::deque<size_t>>& list, const size_t index) const
+        {
+            auto& neighborList = list[index];
 
-			if (neighborList.empty())
-				return {0.f, invalidIndex};
+            while (!neighborList.empty())
+            {
+                const auto neighbor = neighborList.front();
 
-			while (!neighborList.empty())
-			{
-				const auto neighbor = neighborList.front();
+                neighborList.pop_front();
 
-				neighborList.pop_front();
+                if (centers.isExcluded(neighbor))
+                    continue;
 
-				if (centers.isExcluded(neighbor.second))
-					continue;
+                return neighbor;
+            }
 
-				return neighbor;
-			}
+            return invalidIndex;
+        }
 
-			return {0.f, invalidIndex};
-		}
+        bool neighborListIsEmpty(const std::vector<std::deque<size_t>>& list, const size_t index) const
+        {
+            for (const auto centerIndex : list[index])
+            {
+                if (centers.isExcluded(centerIndex))
+                    continue;
 
-		bool neighborListIsEmpty(const std::vector<std::deque<std::pair<float, size_t>>>& list,
-		                         const size_t index) const
-		{
-			auto& neighborList = list[index];
+                return false;
+            }
 
-			for (const auto& centerIndex : neighborList | std::views::values)
-			{
-				if (centers.isExcluded(centerIndex))
-					continue;
+            return true;
+        }
 
-				return false;
-			}
-
-			return true;
-		}
-
-		bool neighborListIsEmpty(const std::vector<std::deque<std::pair<float, size_t>>>& list) const
+        bool neighborListIsEmpty(const std::vector<std::deque<size_t>>& list) const
 		{
 			for (size_t index = 0; index < list.size(); ++index)
 			{
@@ -1401,7 +1393,7 @@ namespace unify
 			// Step 1: Propose each exterior point's first valid neighbor
 			for (size_t pointIndex = 0; pointIndex < points.size(); ++pointIndex)
 			{
-				const auto [_, centerIndex] = getNearestNeighbor(pointNeighbors, pointIndex);
+                const auto centerIndex = getNearestNeighbor(pointNeighbors, pointIndex);
 
                 if (centerIndex == invalidIndex)
                     continue;
@@ -1484,7 +1476,7 @@ namespace unify
 
 				const auto prevCenterIndex = list.back();
 
-				const auto [_, nextCenterIndex] = getNearestNeighbor(centerNeighbors, prevCenterIndex);
+                const auto nextCenterIndex = getNearestNeighbor(centerNeighbors, prevCenterIndex);
 
 				if (nextCenterIndex == invalidIndex)
 				{
@@ -1796,8 +1788,8 @@ namespace unify
 
 		std::vector<std::vector<P>> polygons;
 		std::vector<std::vector<size_t>> listOfCenters;
-		std::vector<std::deque<std::pair<float, size_t>>> pointNeighbors;
-		std::vector<std::deque<std::pair<float, size_t>>> centerNeighbors;
+        std::vector<std::deque<size_t>> pointNeighbors;
+        std::vector<std::deque<size_t>> centerNeighbors;
 
 		std::vector<P> unifyPoints;
 		std::vector<uint32_t> unifyPolygon;
