@@ -25,9 +25,14 @@
 #include <iterator>
 #include <utility>
 
+// Use the same tolerance in every translation unit.
+#ifndef UNIFY_EPSILON
+#define UNIFY_EPSILON 1e-6f
+#endif
+
 namespace unify
 {
-	static constexpr float epsilon = 1e-6f;
+    static constexpr float epsilon = UNIFY_EPSILON;
 	static constexpr float epsilon2 = epsilon * epsilon;
 
 	static constexpr size_t invalidIndex = (std::numeric_limits<size_t>::max)();
@@ -245,17 +250,17 @@ namespace unify
 	};
 
 	template <typename T = Point>
-	TurnDirection turn(const T& p, const T& u, const T& n, const T& q, const float eps = epsilon)
+    TurnDirection turn(const T& p, const T& u, const T& n, const T& q)
 	{
-		if (unify::equal(p, q, eps))
+        if (unify::equal(p, q))
 			return TurnDirection::NoTurn;
 
 		const auto v = unify::subtract(q, p);
 		const auto dot = unify::dot(unify::cross(v, u), n);
 
-		if (dot > +eps)
+        if (dot > +epsilon)
 			return TurnDirection::Right;
-		if (dot < -eps)
+        if (dot < -epsilon)
 			return TurnDirection::Left;
 
 		return TurnDirection::NoTurn;
@@ -434,81 +439,104 @@ namespace unify
 		return std::abs(normal.x) < std::abs(normal.y) ? unify::cross(normal, x) : unify::cross(normal, y);
 	}
 
-	// https://paulbourke.net/geometry/pointlineplane/lineline.c
-	template <typename T = Point>
-	bool intersect(const T& p1, const T& v1, const T& p2, const T& v2, double& t1, double& t2,
-	               const float eps = epsilon)
-	{
-		t1 = t2 = 0.0;
+    namespace detail
+    {
+        struct Vector
+        {
+            double x, y, z;
+        };
 
-		const double p13x = p1.x - p2.x;
-		const double p13y = p1.y - p2.y;
-		const double p13z = p1.z - p2.z;
+        // Convert before subtraction to keep small offsets at the ends of long segments.
+        template <typename T>
+        Vector asDouble(const T& p)
+        {
+            return {p.x, p.y, p.z};
+        }
 
-		const double p43x = v2.x;
-		const double p43y = v2.y;
-		const double p43z = v2.z;
+        inline Vector cross(const Vector& u, const Vector& v)
+        {
+            return {u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
+        }
 
-		if (std::fabs(p43x) < eps && std::fabs(p43y) < eps && std::fabs(p43z) < eps)
-			return false;
+        inline bool separated(double a, double b, double c, double d)
+        {
+            // Each segment may extend by epsilon at its endpoint.
+            return (std::min)(a, b) - (std::max)(c, d) > 2.0 * epsilon ||
+                   (std::min)(c, d) - (std::max)(a, b) > 2.0 * epsilon;
+        }
+    }
 
-		const double p21x = v1.x;
-		const double p21y = v1.y;
-		const double p21z = v1.z;
+    // Parameters of the closest points on two non-parallel lines.
+    template <typename T = Point>
+    bool intersect(const T& p1, const T& v1, const T& p2, const T& v2, double& t1, double& t2)
+    {
+        t1 = t2 = 0.0;
 
-		if (std::fabs(p21x) < eps && std::fabs(p21y) < eps && std::fabs(p21z) < eps)
-			return false;
+        const auto u = detail::asDouble(v1);
+        const auto v = detail::asDouble(v2);
+        const auto uu = unify::dot(u, u);
+        const auto vv = unify::dot(v, v);
+        if (uu <= epsilon2 || vv <= epsilon2)
+            return false;
 
-		const double d1343 = p13x * p43x + p13y * p43y + p13z * p43z;
-		const double d4321 = p43x * p21x + p43y * p21y + p43z * p21z;
-		const double d1321 = p13x * p21x + p13y * p21y + p13z * p21z;
-		const double d4343 = p43x * p43x + p43y * p43y + p43z * p43z;
-		const double d2121 = p21x * p21x + p21y * p21y + p21z * p21z;
+        // The cross product avoids subtracting nearly equal dot products at shallow angles.
+        const auto n = detail::cross(u, v);
+        const auto denom = unify::dot(n, n);
+        if (denom <= epsilon2 * uu * vv)
+            return false;
 
-		const double denom = d2121 * d4343 - d4321 * d4321;
+        const auto offset = unify::subtract(detail::asDouble(p2), detail::asDouble(p1));
+        t1 = unify::dot(detail::cross(offset, v), n) / denom;
+        t2 = unify::dot(detail::cross(offset, u), n) / denom;
+        return true;
+    }
 
-		if (std::fabs(denom) < eps)
-			return false;
+    template <typename T = Point>
+    bool lineIntersectLine(const T& l1, const T& l2, const T& s1, const T& s2, const T& normal)
+    {
+        if (detail::separated(l1.x, l2.x, s1.x, s2.x) || detail::separated(l1.y, l2.y, s1.y, s2.y) ||
+            detail::separated(l1.z, l2.z, s1.z, s2.z))
+        {
+            return false;
+        }
 
-		const double numer = d1343 * d4321 - d1321 * d4343;
+        const auto a = detail::asDouble(l1);
+        const auto b = detail::asDouble(s1);
+        const auto v1 = unify::subtract(detail::asDouble(l2), a);
+        const auto v2 = unify::subtract(detail::asDouble(s2), b);
 
-		t1 = numer / denom;
-		t2 = (d1343 + d4321 * t1) / d4343;
+        double t1 = 0.0, t2 = 0.0;
 
-		return true;
-	}
+        if (!unify::intersect(a, v1, b, v2, t1, t2))
+            return false;
 
-	template <typename T = Point>
-	bool lineIntersectLine(const T& l1, const T& l2, const T& s1, const T& s2, const T& normal,
-	                       const float eps = epsilon)
-	{
-		const auto v1 = unify::subtract(l2, l1);
-		const auto v2 = unify::subtract(s2, s1);
+        const auto onSegment = [](const double t, const detail::Vector& v)
+        {
+            if (t >= 0.0 && t <= 1.0)
+                return true;
 
-		double t1 = 0.0, t2 = 0.0;
+            // Convert the excess fraction to a distance along the segment.
+            const auto excess = t < 0.0 ? t : t - 1.0;
+            return excess * excess * unify::dot(v, v) <= epsilon2;
+        };
 
-		if (!unify::intersect(l1, v1, s1, v2, t1, t2, eps))
-			return false;
+        if (!onSegment(t1, v1) || !onSegment(t2, v2))
+            return false;
 
-		// Check if both closest points lie within their respective segments
-		if (t1 < -eps || t1 > 1.0 + eps)
-			return false;
+        const auto offset = unify::subtract(b, a);
+        const auto dx = v1.x * t1 - v2.x * t2 - offset.x;
+        const auto dy = v1.y * t1 - v2.y * t2 - offset.y;
+        const auto dz = v1.z * t1 - v2.z * t2 - offset.z;
+        if (unify::magnitude2(dx, dy, dz) <= epsilon2)
+            return true;
 
-		if (t2 < -eps || t2 > 1.0 + eps)
-			return false;
-
-		const auto Ip_l = unify::add(l1, unify::multiply(v1, static_cast<float>(t1)));
-		const auto Ip_s = unify::add(s1, unify::multiply(v2, static_cast<float>(t2)));
-
-		if (unify::distance2(Ip_l, Ip_s) < eps)
-			return true;
-
-		const auto turn1 = unify::turn(l1, v1, normal, s1);
+        const auto direction = unify::subtract(l2, l1);
+        const auto turn1 = unify::turn(l1, direction, normal, s1);
 
 		if (turn1 == TurnDirection::NoTurn)
 			return true;
 
-		const auto turn2 = unify::turn(l1, v1, normal, s2);
+        const auto turn2 = unify::turn(l1, direction, normal, s2);
 
 		if (turn2 == TurnDirection::NoTurn)
 			return true;
@@ -516,42 +544,40 @@ namespace unify
 		return turn1 != turn2;
 	}
 
-	// Checks if p lies on the segment [l1, l2] within tolerance, without sqrt
-	template <typename T = Point>
-	bool pointOnLine(const T& p, const T& l1, const T& l2, const float eps = epsilon)
-	{
-		const float ux = l2.x - l1.x;
-		const float uy = l2.y - l1.y;
-		const float uz = l2.z - l1.z;
+    // Checks if p lies on the segment [l1, l2] within tolerance, without sqrt
+    template <typename T = Point>
+    bool pointOnLine(const T& p, const T& l1, const T& l2)
+    {
+        if (detail::separated(l1.x, l2.x, p.x, p.x) || detail::separated(l1.y, l2.y, p.y, p.y) ||
+            detail::separated(l1.z, l2.z, p.z, p.z))
+        {
+            return false;
+        }
 
-		const float vx = p.x - l1.x;
-		const float vy = p.y - l1.y;
-		const float vz = p.z - l1.z;
+        const auto a = detail::asDouble(l1);
+        const auto u = unify::subtract(detail::asDouble(l2), a);
+        const auto v = unify::subtract(detail::asDouble(p), a);
+        const auto t = unify::dot(v, u);
 
-		const float length = ux * ux + uy * uy + uz * uz;
+        // The first endpoint is also the closest point on a zero-length segment.
+        if (t <= 0.0)
+            return unify::dot(v, v) <= epsilon2;
 
-		if (length <= eps)
-			return (vx * vx + vy * vy + vz * vz) <= eps;
+        const auto length2 = unify::dot(u, u);
+        if (t >= length2)
+        {
+            const auto end = unify::subtract(detail::asDouble(p), detail::asDouble(l2));
+            return unify::dot(end, end) <= epsilon2;
+        }
 
-		const float t = vx * ux + vy * uy + vz * uz;
-
-		if (t < -eps || t > length + eps)
-			return false;
-
-		const float scale = t / length;
-		const float offx = vx - ux * scale;
-		const float offy = vy - uy * scale;
-		const float offz = vz - uz * scale;
-
-		const float dist2 = offx * offx + offy * offy + offz * offz;
-
-		return dist2 <= eps;
-	}
+        const auto scale = t / length2;
+        return unify::magnitude2(v.x - u.x * scale, v.y - u.y * scale, v.z - u.z * scale) <= epsilon2;
+    }
 
 	template <typename P = Point>
 	bool lineIntersectPolygon(const std::vector<P>& polygon, const P& l1, const P& l2, const P& normal,
 	                          const bool l1BelongsToPolygon = false, const bool l2BelongsToPolygon = false,
-	                          const bool open = false, const float eps = epsilon)
+                              const bool open = false)
 	{
 		const auto n = polygon.size();
 
@@ -565,7 +591,7 @@ namespace unify
 			const auto& s1 = polygon[i];
 			const auto& s2 = polygon[unify::nextIndex(n, i)];
 
-			if (unify::equal(s1, s2, eps))
+            if (unify::equal(s1, s2))
 				continue;
 
 			if (l1BelongsToPolygon && (unify::equal(l1, s1) || unify::equal(l1, s2)))
@@ -573,13 +599,13 @@ namespace unify
 			if (l2BelongsToPolygon && (unify::equal(l2, s1) || unify::equal(l2, s2)))
 				continue;
 
-			if (unify::lineIntersectLine(l1, l2, s1, s2, normal, eps))
+            if (unify::lineIntersectLine(l1, l2, s1, s2, normal))
 				return true;
 
-			if (unify::pointOnLine(l1, s1, s2, eps))
+            if (unify::pointOnLine(l1, s1, s2))
 				return true;
 
-			if (unify::pointOnLine(l2, s1, s2, eps))
+            if (unify::pointOnLine(l2, s1, s2))
 				return true;
 		}
 
