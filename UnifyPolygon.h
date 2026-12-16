@@ -953,6 +953,8 @@ namespace unify
 
 			extendListOfCenters();
 
+            centerNeighbors.clear();
+
 			prepareCenters();
 
 			unifyPolygons();
