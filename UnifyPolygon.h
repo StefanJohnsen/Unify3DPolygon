@@ -947,7 +947,6 @@ namespace unify
 
 			centers.set(std::move(polygonCenters));
 
-			computePointCenterNeighbors();
 			computeCenterCenterNeighbors();
 
 			createListOfCenters();
@@ -1071,37 +1070,35 @@ namespace unify
 			removeEmptyPolygons(polygons);
 		}
 
-		void computePointCenterNeighbors()
-		{
-			pointNeighbors.clear();
-			pointNeighbors.resize(points.size());
+        // Find the nearest visible hole center from an exterior point.
+        // Only test visibility if the candidate is closer than the current nearest.
+        size_t getNearestVisibleCenter(const size_t pointIndex) const
+        {
+            if (points.isExcluded(pointIndex))
+                return invalidIndex;
 
-			for (size_t i = 0; i < points.size(); ++i)
-			{
-				if (points.isExcluded(i))
-					continue;
+            const auto& p = points[pointIndex];
 
-				const auto& p = points[i];
+            auto nearest = invalidIndex;
+            auto nearestDistance2 = 0.f;
 
-				std::vector<std::pair<float, size_t>> sorted;
+            for (size_t i = 0; i < centers.size(); ++i)
+            {
+                const P& c = centers[i];
+                const auto distance = unify::distance2(p, c);
 
-				for (size_t j = 0; j < centers.size(); ++j)
-				{
-					const P& c = centers[j];
+                if (nearest != invalidIndex && distance >= nearestDistance2)
+                    continue;
 
-					if (unify::lineIntersectPolygon(points.data(), p, c, normal, true, false, false))
-						continue;
+                if (unify::lineIntersectPolygon(points.data(), p, c, normal, true, false, false))
+                    continue;
 
-					sorted.emplace_back(unify::distance2(p, c), j);
-				}
+                nearestDistance2 = distance;
+                nearest = i;
+            }
 
-				std::ranges::sort(sorted);
-
-				auto& list = pointNeighbors[i];
-				for (const auto& entry : sorted)
-                    list.push_back(entry.second);
-			}
-		}
+            return nearest;
+        }
 
 		void computeCenterCenterNeighbors()
 		{
@@ -1393,7 +1390,7 @@ namespace unify
 			// Step 1: Propose each exterior point's first valid neighbor
 			for (size_t pointIndex = 0; pointIndex < points.size(); ++pointIndex)
 			{
-                const auto centerIndex = getNearestNeighbor(pointNeighbors, pointIndex);
+                const auto centerIndex = getNearestVisibleCenter(pointIndex);
 
                 if (centerIndex == invalidIndex)
                     continue;
@@ -1788,7 +1785,6 @@ namespace unify
 
 		std::vector<std::vector<P>> polygons;
 		std::vector<std::vector<size_t>> listOfCenters;
-        std::vector<std::deque<size_t>> pointNeighbors;
         std::vector<std::deque<size_t>> centerNeighbors;
 
 		std::vector<P> unifyPoints;
