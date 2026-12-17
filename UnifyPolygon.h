@@ -401,7 +401,7 @@ namespace unify
 	{
 		const auto area = unify::polygonAreaVector(polygon);
 
-		if (unify::zero(area))
+        if (unify::dot(area, area) <= epsilon2 * epsilon2)
 			return unify::fastApproxNormalPolygon(polygon);
 
 		return unify::normalize(area);
