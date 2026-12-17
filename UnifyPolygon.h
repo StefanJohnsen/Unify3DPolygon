@@ -882,8 +882,8 @@ namespace unify
 			processPolygons(exteriorPolygon, interiorPolygon);
 		}
 
-		PolygonContours(std::vector<P>& exteriorPolygon, std::vector<std::vector<P>>& interiorPolygon, const P& normal)
-			: normal(normal), unifiedPolygon(false)
+        PolygonContours(std::vector<P>& exteriorPolygon, std::vector<std::vector<P>>& interiorPolygon, const P& n)
+            : normal(unify::normalize(n)), unifiedPolygon(false)
 		{
 			if (unify::zero(normal))
 				throw std::runtime_error("Normal not defined");
@@ -894,7 +894,7 @@ namespace unify
 
 			// The sector tests need the normal in the direction that normalPolygon gives the exterior polygon
 			if (unify::dot(unify::polygonAreaVector(exteriorPolygon), normal) < 0.0)
-				this->normal = unify::multiply(normal, -1.f);
+                normal = unify::multiply(normal, -1.f);
 
 			processPolygons(exteriorPolygon, interiorPolygon);
 		}
@@ -1867,9 +1867,9 @@ namespace unify
 	std::pair<std::vector<uint32_t>, std::vector<P>> unifyContours(std::vector<P>& exterior,
 	                                                               std::vector<std::vector<P>>& interior)
 	{
-		const auto normal = unify::normalPolygon(exterior);
+        PolygonContours<P> contours(exterior, interior);
 
-		return unify::unifyContours(exterior, interior, normal);
+        return unifyContours(contours);
 	}
 
 	// The unified polygon as the points it runs through
