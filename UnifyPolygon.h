@@ -402,6 +402,20 @@ namespace unify
 		return unify::normalize(area);
 	}
 
+    // Our Newell sum points along the supplied normal for clockwise winding.
+    template <typename T = Point>
+    bool clockwiseOriented(const std::vector<T>& polygon, const T& normal)
+    {
+        return unify::dot(unify::polygonAreaVector(polygon), normal) > 0.0;
+    }
+
+    template <typename T = Point>
+    void makeClockwiseOrientation(std::vector<T>& polygon, const T& normal)
+    {
+        if (unify::dot(unify::polygonAreaVector(polygon), normal) < 0.0)
+            std::reverse(polygon.begin(), polygon.end());
+    }
+
 	//-------------------------------------------------------------------------------------------------------
 
 	// Tests whether point q lies inside the sector at p that is swept from vector u to vector v
@@ -855,7 +869,7 @@ namespace unify
 	template <typename P = Point>
 	struct PolygonContours
 	{
-		PolygonContours(PolygonContours& contours) : normal(contours.normal), unifiedPolygon(true)
+        PolygonContours(PolygonContours& contours, bool checkWindings) : normal(contours.normal), unifiedPolygon(true)
 		{
 			if (unify::zero(normal))
 				throw std::runtime_error("Normal not defined");
@@ -866,11 +880,12 @@ namespace unify
 			if (contours.polygons.empty())
 				throw std::runtime_error("Empty interior points");
 
-			processPolygons(contours);
+            processPolygons(contours, checkWindings);
 		}
 
-		PolygonContours(std::vector<P>& exteriorPolygon, std::vector<std::vector<P>>& interiorPolygon)
-			: unifiedPolygon(false)
+        PolygonContours(std::vector<P>& exteriorPolygon, std::vector<std::vector<P>>& interiorPolygon,
+                        bool checkWindings)
+            : unifiedPolygon(false)
 		{
 			if (exteriorPolygon.empty())
 				throw std::runtime_error("Empty exterior points");
@@ -879,10 +894,11 @@ namespace unify
 
 			normal = unify::normalPolygon(exteriorPolygon);
 
-			processPolygons(exteriorPolygon, interiorPolygon);
+            processPolygons(exteriorPolygon, interiorPolygon, checkWindings);
 		}
 
-        PolygonContours(std::vector<P>& exteriorPolygon, std::vector<std::vector<P>>& interiorPolygon, const P& n)
+        PolygonContours(std::vector<P>& exteriorPolygon, std::vector<std::vector<P>>& interiorPolygon, const P& n,
+                        bool checkWindings)
             : normal(unify::normalize(n)), unifiedPolygon(false)
 		{
 			if (unify::zero(normal))
@@ -896,7 +912,7 @@ namespace unify
 			if (unify::dot(unify::polygonAreaVector(exteriorPolygon), normal) < 0.0)
                 normal = unify::multiply(normal, -1.f);
 
-			processPolygons(exteriorPolygon, interiorPolygon);
+            processPolygons(exteriorPolygon, interiorPolygon, checkWindings);
 		}
 
 		PolygonContours(const PolygonContours&) = delete;
@@ -909,13 +925,13 @@ namespace unify
 		}
 
 	  private:
-		void processPolygons(PolygonContours& contours)
+        void processPolygons(PolygonContours& contours, bool checkWindings)
 		{
-			processPolygons(contours.unifyPolygon, contours.unifyPoints, contours.polygons);
+            processPolygons(contours.unifyPolygon, contours.unifyPoints, contours.polygons, checkWindings);
 		}
 
-		void processPolygons(std::vector<uint32_t>& exteriorPolygon, std::vector<P>& exteriorPoints,
-		                     std::vector<std::vector<P>>& interiorPolygon)
+        void processPolygons(std::vector<uint32_t>& exteriorPolygon, std::vector<P>& exteriorPoints,
+                             std::vector<std::vector<P>>& interiorPolygon, bool checkWindings)
 		{
 			checkPolygon(exteriorPolygon);
 			checkPolygon(interiorPolygon);
@@ -929,10 +945,11 @@ namespace unify
 			exteriorPolygon.clear();
 			interiorPolygon.clear();
 
-			processPolygons();
+            processPolygons(checkWindings);
 		}
 
-		void processPolygons(std::vector<P>& exteriorPolygon, std::vector<std::vector<P>>& interiorPolygon)
+        void processPolygons(std::vector<P>& exteriorPolygon, std::vector<std::vector<P>>& interiorPolygon,
+                             bool checkWindings)
 		{
 			checkPolygon(exteriorPolygon);
 			checkPolygon(interiorPolygon);
@@ -948,16 +965,19 @@ namespace unify
 			exteriorPolygon.clear();
 			interiorPolygon.clear();
 
-			processPolygons();
+            processPolygons(checkWindings);
 		}
 
-		void processPolygons()
+        void processPolygons(bool checkWindings)
 		{
 			if (points.empty())
 				return;
 
 			if (polygons.empty())
 				return;
+
+            if (checkWindings)
+                orientHoles();
 
 			std::vector<Center<P>> polygonCenters;
 
@@ -982,6 +1002,14 @@ namespace unify
 
 			removeEmptyPolygons(polygons);
 		}
+
+        void orientHoles()
+        {
+            const auto holeNormal = unify::multiply(normal, -1.f);
+
+            for (auto& polygon : polygons)
+                unify::makeClockwiseOrientation(polygon, holeNormal);
+        }
 
 		template <typename T>
 		static void checkPolygon(std::vector<T>& polygon)
@@ -1842,7 +1870,8 @@ namespace unify
 
 		const auto count = contours.polygons.size();
 
-		PolygonContours<P> rest(contours);
+        // Only the first pass may change the winding of a hole.
+        PolygonContours<P> rest(contours, false);
 
 		// A round that connects no hole will not connect one in the next round either. The holes
 		// that are left can not be reached, as a hole without area, and are left out.
@@ -1852,34 +1881,46 @@ namespace unify
 		return unifyContours(rest);
 	}
 
-	// The interior polygons must run the opposite way of the exterior polygon
+    //-------------------------------------------------------------------------------------------------------
+
+    // Entry points for unifying a polygon with its holes.
+    //
+    // unifyContours consumes the input contours and returns the vertex indices and points.
+    // unify preserves the input contours and returns the points in traversal order.
+    //
+    // Both functions default to checkWindings = true and reverse any hole that runs in the same
+    // direction as the exterior. Pass false if all holes already run the opposite way.
 	template <typename P = Point>
-	std::pair<std::vector<uint32_t>, std::vector<P>> unifyContours(std::vector<P>& exteriorPolygon,
-	                                                               std::vector<std::vector<P>>& interiorPolygons,
-	                                                               const P& normal)
+    std::pair<std::vector<uint32_t>, std::vector<P>> unifyContours(std::vector<P>& exteriorPolygon,
+                                                                   std::vector<std::vector<P>>& interiorPolygons,
+                                                                   const P& normal, bool checkWindings = true)
 	{
-		PolygonContours<P> contours(exteriorPolygon, interiorPolygons, normal);
+        PolygonContours<P> contours(exteriorPolygon, interiorPolygons, normal, checkWindings);
 
 		return unifyContours(contours);
 	}
 
 	template <typename P = Point>
-	std::pair<std::vector<uint32_t>, std::vector<P>> unifyContours(std::vector<P>& exterior,
-	                                                               std::vector<std::vector<P>>& interior)
+    std::pair<std::vector<uint32_t>, std::vector<P>> unifyContours(std::vector<P>& exterior,
+                                                                   std::vector<std::vector<P>>& interior,
+                                                                   bool checkWindings = true)
 	{
-        PolygonContours<P> contours(exterior, interior);
+        PolygonContours<P> contours(exterior, interior, checkWindings);
 
         return unifyContours(contours);
 	}
 
-	// The unified polygon as the points it runs through
+    // Main entry point. Returns the vertices of one polygon in traversal order and leaves both inputs unchanged.
+    // Each bridge is walked in both directions, so its endpoints are repeated in the result.
+    // With checkWindings enabled (default), holes run opposite to the exterior.
 	template <typename P = Point>
-	std::vector<P> unify(const std::vector<P>& exterior, const std::vector<std::vector<P>>& interior)
+    std::vector<P> unify(const std::vector<P>& exterior, const std::vector<std::vector<P>>& interior,
+                         bool checkWindings = true)
 	{
 		auto copyExterior(exterior);
 		auto copyInterior(interior);
 
-		const auto [polygon, points] = unify::unifyContours(copyExterior, copyInterior);
+        const auto [polygon, points] = unify::unifyContours(copyExterior, copyInterior, checkWindings);
 
 		std::vector<P> unified;
 

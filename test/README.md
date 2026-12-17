@@ -1,6 +1,6 @@
 # Unify 3D polygon tests
 
-**All 48 bundled tests passed** on Windows with MSVC, including the optional triangulation and stress tests. [Run the tests](#run-the-tests) · [Results](#results) · [Triangulated gear](#from-bridges-to-triangles)
+**All 53 bundled tests passed** on Windows with MSVC, including the optional triangulation and stress tests. [Run the tests](#run-the-tests) · [Results](#results) · [Triangulated gear](#from-bridges-to-triangles)
 
 ## A gear with 241 holes
 
@@ -51,8 +51,8 @@ To include **triangulation**, place [Triangulate3DPolygon](https://github.com/St
 
 | MSVC build | Default run | With `--stress` |
 | --- | ---: | ---: |
-| Standard library only | 46 passed | 47 passed |
-| With Triangulate3DPolygon | 47 passed | 48 passed |
+| Standard library only | 51 passed | 52 passed |
+| With Triangulate3DPolygon | 52 passed | 53 passed |
 
 The optional test triangulates the plate at its original scale and checks both the triangle count and the sum of the triangle areas. The colour illustrations below show additional triangulations made for this guide.
 
@@ -111,10 +111,12 @@ The 32 walls alternate between the top and bottom of the maze. Each of the 33 ch
 
 ## Other checks
 
-The suite also covers closed contours, reversed winding, holes inside holes, small divisors, short edges, nearly parallel segments and thin polygons. The normal tests compare the automatic normal with scaled and reversed normals supplied by the caller.
+The winding tests use two holes that run in opposite directions. Reversing the exterior changes the signed area from 92 to −92. Separate tests verify that passing `false` for `checkWindings` affects only that call and that a second pass preserves the winding of any remaining holes.
+
+The suite also covers closed contours, holes inside holes, small divisors, short edges, nearly parallel segments and thin polygons. The normal tests compare the automatic normal with scaled and reversed normals supplied by the caller.
 
 ## Test your own contours
 
 Run `.\UnifyPolygonTests.exe --obj "path\to\plate.obj"` or `./UnifyPolygonTests --obj path/to/plate.obj`. You can pass multiple files or directories. The program searches directories recursively and runs these cases separately from the bundled tests.
 
-Use [plate.obj](plate.obj) as the format example. Each `v` line gives an XYZ position. The first `f` line describes the exterior and each following face describes one hole with the opposite winding. Use positive, one-based vertex indices. All contours must lie in the same plane.
+Use [plate.obj](plate.obj) as the format example. Each `v` line gives an XYZ position. The first `f` line describes the exterior and each following face describes one hole. Holes can run in either direction. Use positive, one-based vertex indices. All contours must lie in the same plane.

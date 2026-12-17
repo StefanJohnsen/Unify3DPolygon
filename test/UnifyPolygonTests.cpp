@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -53,6 +54,17 @@ static double areaXY(const Polygon& polygon)
         area += turnXY(polygon.front(), polygon[i - 1], polygon[i]) / 2;
 
     return area;
+}
+
+static double indexedAreaXY(const std::pair<vector<std::uint32_t>, Polygon>& contours)
+{
+    const auto& [indices, points] = contours;
+    Polygon polygon;
+    polygon.reserve(indices.size());
+    for (const auto index : indices)
+        polygon.push_back(points.at(index));
+
+    return areaXY(polygon);
 }
 
 static bool insideEdge(const Point& p, const Point& a, const Point& b)
@@ -123,6 +135,9 @@ static void checkContours(const Polygon& exterior, const Holes& holes)
 
     const auto polygon = unify::unify(exterior, holes);
     checkPolygon(polygon, count, area);
+
+    if (!unify::clockwiseOriented(polygon, unify::normalPolygon(exterior)))
+        throw runtime_error("The unified polygon changed the exterior winding");
 
     // Original coordinates must be copied exactly, including Z.
     using Vertex = std::array<float, 3>;
@@ -550,6 +565,83 @@ int main(int argc, char* argv[])
         checkPolygon(unify::unify(exterior, {hole}), 10, -96);
     });
 
+    test("Mixed hole winding in both exterior directions", [=]() mutable
+    {
+        const Polygon second = {{1, 1, 0}, {3, 1, 0}, {3, 3, 0}, {1, 3, 0}};
+        const Holes holes{hole, second};
+        checkPolygon(unify::unify(exterior, holes), 16, 92);
+
+        std::reverse(exterior.begin(), exterior.end());
+        checkPolygon(unify::unify(exterior, holes), 16, -92);
+        if (areaXY(holes[0]) != -4 || areaXY(holes[1]) != 4)
+            throw runtime_error("unify changed the input holes");
+    });
+
+    test("Skip hole winding correction for one call", [=]() mutable
+    {
+        checkPolygon(unify::unify(exterior, {hole}, false), 10, 96);
+
+        // Matching winding adds the hole area when correction is disabled.
+        std::reverse(hole.begin(), hole.end());
+        if (areaXY(unify::unify(exterior, {hole}, false)) != 104)
+            throw runtime_error("Unexpected hole winding correction");
+
+        checkPolygon(unify::unify(exterior, {hole}), 10, 96);
+
+        Holes holes{hole};
+        if (indexedAreaXY(unify::unifyContours(exterior, holes, Point{0, 0, 1}, false)) != 104)
+            throw runtime_error("Supplied normal enabled winding correction");
+    });
+
+    test("A second pass preserves the winding of a remaining hole", [=]() mutable
+    {
+        Holes holes{hole};
+        unify::PolygonContours<> contours(exterior, holes, false);
+
+        // Simulate a remaining hole with the same winding as the exterior.
+        contours.polygons.push_back({{7, 1, 0}, {9, 1, 0}, {9, 3, 0}, {7, 3, 0}});
+        if (indexedAreaXY(unify::unifyContours(contours)) != 100)
+            throw runtime_error("Expected the remaining hole to add its signed area to 96");
+    });
+
+    test("Clockwise orientation from both sides of the plane", [=]() mutable
+    {
+        const Point normal{0, 0, 1};
+        if (unify::clockwiseOriented(exterior, normal) || !unify::clockwiseOriented(hole, normal))
+            throw runtime_error("Expected only the hole to be clockwise from positive Z");
+
+        exterior.push_back(exterior.front());
+        unify::makeClockwiseOrientation(exterior, normal);
+        if (exterior.size() != 5 || !unify::equal(exterior.front(), exterior.back()) || areaXY(exterior) != -100)
+            throw runtime_error("Expected a closed clockwise square");
+
+        unify::makeClockwiseOrientation(exterior, normal);
+        unify::makeClockwiseOrientation(hole, Point{0, 0, -2});
+        if (areaXY(hole) != 4)
+            throw runtime_error("Expected a clockwise hole from negative Z");
+
+        checkPolygon(unify::unify(exterior, {hole}), 10, -96);
+    });
+
+    test("Zero projected area preserves the point order", []
+    {
+        const Polygon triangle = {{0, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        for (auto polygon : {Polygon{}, Polygon{{0, 0, 0}, {1, 0, 0}}, triangle})
+        {
+            const Point normal{0, 0, 1};
+            if (unify::clockwiseOriented(polygon, normal))
+                throw runtime_error("Expected no clockwise winding");
+
+            const auto original = polygon;
+            unify::makeClockwiseOrientation(polygon, normal);
+            for (size_t i = 0; i < original.size(); ++i)
+            {
+                if (!unify::equal(polygon.at(i), original[i]))
+                    throw runtime_error("Unexpected change in point order");
+            }
+        }
+    });
+
     test("Tilted plane", [=]() mutable
     {
         for (auto& p : exterior)
@@ -573,7 +665,7 @@ int main(int argc, char* argv[])
         {
             auto outside = exterior;
             Holes holes{hole};
-            const unify::PolygonContours<Point> contours(outside, holes, Point{0, 0, z});
+            const unify::PolygonContours<Point> contours(outside, holes, Point{0, 0, z}, true);
             if (!unify::equal(contours.normal, Point{0, 0, -1}))
                 throw runtime_error("Expected a unit normal aligned with the exterior");
 
@@ -588,6 +680,7 @@ int main(int argc, char* argv[])
         tilt(hole);
         const auto normal = unify::normalPolygon(exterior);
         const auto expected = unify::unify(exterior, {hole});
+        std::reverse(hole.begin(), hole.end());
         for (const float scale : {8.f, -8.f, unify::epsilon / 2})
         {
             auto outside = exterior;

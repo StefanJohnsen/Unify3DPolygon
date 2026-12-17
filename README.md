@@ -14,7 +14,7 @@ A header-only file providing a template-based solution for unifying a three-dime
 The solution works for all kinds of 3D non-complex polygons, concave or convex, open or closed.
 
 - The polygon and its holes must lie in the same plane. The plane can have any orientation in 3D.
-- The holes must run the opposite way of the exterior polygon.
+- Holes can run in either direction. By default, `unify` and `unifyContours` reverse any hole that runs in the same direction as the exterior.
 - A hole inside another hole is left out.
 - No new vertices are produced. The unified polygon has the vertices it was given, plus two for each hole, since a bridge visits both of its end points twice.
 
@@ -79,6 +79,14 @@ The unified polygon starts in the exterior, walks the bridge to the hole, goes a
 The functions are templates, so your own point type can be used instead of `unify::Point`. It needs public `x`, `y` and `z` members of type `float`, and must be constructible from three of them, like `struct Vec3 { float x, y, z; };`.
 
 `unify::unifyContours` returns the unified polygon as indices into a list of points instead, which avoids the duplicated points. It takes over the polygons it is given and leaves them empty.
+
+Both functions take an optional last argument, `bool checkWindings = true`. If all holes already run opposite to the exterior, pass `false` to skip the check for that call.
+
+```cpp
+const auto polygon = unify::unify(exterior, interior, false);
+```
+
+To supply a normal, call `unify::unifyContours(exterior, interior, normal)` and optionally pass `false` after the normal. For automatic normal calculation with the default check, call `unify::unifyContours(exterior, interior)`. An empty `{}` as the third argument can select the `bool` overload and disable the check.
 
 ## Practical example (triangulate a plate with 50 holes)
 A triangulation routine expects one polygon without holes. That is what `unify` returns, so the unified polygon can be passed straight on to [Triangulate3DPolygon](https://github.com/StefanJohnsen/Triangulate3DPolygon), which triangulates a 3D polygon by cutting ears.
