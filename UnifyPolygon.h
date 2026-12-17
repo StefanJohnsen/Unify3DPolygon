@@ -169,7 +169,7 @@ namespace unify
 	template <typename T>
 	T divide(const T& v, float factor)
 	{
-		if (unify::zero(factor))
+        if (factor == 0.f)
 			throw std::runtime_error("Division by zero is not allowed.");
 
 		return { v.x / factor, v.y / factor, v.z / factor };
