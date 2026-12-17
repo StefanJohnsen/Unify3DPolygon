@@ -1,0 +1,1037 @@
+// Build and run from the test directory.
+// cl /std:c++20 /EHsc /O2 UnifyPolygonTests.cpp
+// Add /I..\.. to include the triangulation test when Triangulate3DPolygon is a sibling repository.
+// UnifyPolygonTests --obj <file or directory> ... runs local contour cases separately.
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <istream>
+#include <numbers>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../UnifyPolygon.h"
+
+#if __has_include(<Triangulate3DPolygon/TriangulatePolygon.h>)
+#include <Triangulate3DPolygon/TriangulatePolygon.h>
+#endif
+
+namespace fs = std::filesystem;
+using std::runtime_error;
+using std::size_t;
+using std::string;
+using std::to_string;
+using std::vector;
+using unify::Point;
+using unify::TurnDirection;
+using Polygon = vector<Point>;
+using Holes = vector<Polygon>;
+
+// External 3D contours are projected into their own plane before these checks.
+template <typename P>
+static double turnXY(const P& a, const P& b, const P& c)
+{
+    return (static_cast<double>(b.x) - a.x) * (static_cast<double>(c.y) - a.y) -
+           (static_cast<double>(b.y) - a.y) * (static_cast<double>(c.x) - a.x);
+}
+
+static double areaXY(const Polygon& polygon)
+{
+    double area = 0;
+    for (size_t i = 2; i < polygon.size(); ++i)
+        area += turnXY(polygon.front(), polygon[i - 1], polygon[i]) / 2;
+
+    return area;
+}
+
+static bool insideEdge(const Point& p, const Point& a, const Point& b)
+{
+    // Called only for collinear points. The endpoints themselves may be shared.
+    if (a.x != b.x)
+        return std::min(a.x, b.x) < p.x && p.x < std::max(a.x, b.x);
+
+    return std::min(a.y, b.y) < p.y && p.y < std::max(a.y, b.y);
+}
+
+static void checkPolygon(const Polygon& polygon, size_t expectedSize, double expectedAreaXY)
+{
+    if (polygon.size() != expectedSize)
+        throw runtime_error("Expected " + to_string(expectedSize) + " points, got " + to_string(polygon.size()));
+
+    const double area = areaXY(polygon);
+    if (!std::isfinite(area) || std::abs(area - expectedAreaXY) > std::abs(expectedAreaXY) * 1e-6)
+        throw runtime_error("Expected signed XY area " + to_string(expectedAreaXY) + ", got " + to_string(area));
+
+    double angle = 0;
+    for (size_t i = 0; i < polygon.size(); ++i)
+    {
+        const auto& a = polygon[i];
+        const auto& b = polygon[(i + 1) % polygon.size()];
+        const auto& next = polygon[(i + 2) % polygon.size()];
+        const double dot = (static_cast<double>(b.x) - a.x) * (static_cast<double>(next.x) - b.x) +
+                           (static_cast<double>(b.y) - a.y) * (static_cast<double>(next.y) - b.y);
+        angle += std::atan2(turnXY(a, b, next), dot);
+
+        for (size_t j = i + 1; j < polygon.size(); ++j)
+        {
+            const auto& c = polygon[j];
+            const auto& d = polygon[(j + 1) % polygon.size()];
+            if (std::max(a.x, b.x) < std::min(c.x, d.x) || std::min(a.x, b.x) > std::max(c.x, d.x) ||
+                std::max(a.y, b.y) < std::min(c.y, d.y) || std::min(a.y, b.y) > std::max(c.y, d.y))
+                continue;
+
+            const double ac = turnXY(a, b, c);
+            const double ad = turnXY(a, b, d);
+            const double ca = turnXY(c, d, a);
+            const double cb = turnXY(c, d, b);
+            if (ac * ad < 0 && ca * cb < 0)
+                throw runtime_error("Edges " + to_string(i) + " and " + to_string(j) + " cross");
+
+            if ((ac == 0 && insideEdge(c, a, b)) || (ad == 0 && insideEdge(d, a, b)) ||
+                (ca == 0 && insideEdge(a, c, d)) || (cb == 0 && insideEdge(b, c, d)))
+                throw runtime_error("Vertex inside another edge at edges " + to_string(i) + " and " + to_string(j));
+        }
+    }
+
+    // Taking a bridge in the wrong sector can add a full turn without changing the area.
+    const double turns = angle / (2 * std::numbers::pi);
+    if (std::abs(turns - std::copysign(1.0, area)) > 1e-6)
+        throw runtime_error("Wrong winding at a shared vertex, total turns " + to_string(turns));
+}
+
+// The generated contours are open, disjoint and have no nested holes.
+static void checkContours(const Polygon& exterior, const Holes& holes)
+{
+    size_t count = exterior.size() + 2 * holes.size();
+    double area = areaXY(exterior);
+    for (const auto& hole : holes)
+    {
+        count += hole.size();
+        area += areaXY(hole);
+    }
+
+    const auto polygon = unify::unify(exterior, holes);
+    checkPolygon(polygon, count, area);
+
+    // Original coordinates must be copied exactly, including Z.
+    using Vertex = std::array<float, 3>;
+    using Edge = std::pair<Vertex, Vertex>;
+    std::set<Edge> edges;
+    const auto edge = [](const Polygon& contour, size_t i) -> Edge
+    {
+        const auto& a = contour[i];
+        const auto& b = contour[(i + 1) % contour.size()];
+        return {{a.x, a.y, a.z}, {b.x, b.y, b.z}};
+    };
+
+    for (size_t i = 0; i < polygon.size(); ++i)
+    {
+        if (!edges.insert(edge(polygon, i)).second)
+            throw runtime_error("Repeated directed edge at " + to_string(i));
+    }
+
+    const auto removeContour = [&](const Polygon& contour)
+    {
+        for (size_t i = 0; i < contour.size(); ++i)
+        {
+            if (!edges.erase(edge(contour, i)))
+                throw runtime_error("Missing input edge at " + to_string(i));
+        }
+    };
+
+    removeContour(exterior);
+    for (const auto& hole : holes)
+        removeContour(hole);
+
+    for (const auto& [a, b] : edges)
+    {
+        if (a == b || !edges.contains({b, a}))
+            throw runtime_error("Invalid return edge for bridge");
+    }
+}
+
+// Contour OBJ files use vertex indices only. The first face is the exterior.
+static std::pair<Polygon, Holes> readContours(const fs::path& file, float scale = 1.f)
+{
+    std::ifstream input(file);
+    if (!input)
+        throw runtime_error("Cannot open OBJ file");
+
+    Polygon points;
+    Polygon exterior;
+    Holes holes;
+    string line;
+    while (std::getline(input, line))
+    {
+        std::istringstream stream(line);
+        string tag;
+        stream >> tag;
+        if (tag == "v")
+        {
+            Point p;
+            if (!(stream >> p.x >> p.y >> p.z) || !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+                throw runtime_error("Invalid OBJ vertex");
+
+            points.emplace_back(p.x * scale, p.y * scale, p.z * scale);
+        }
+        else if (tag == "f")
+        {
+            auto& face = exterior.empty() ? exterior : holes.emplace_back();
+            while (stream >> std::ws && !stream.eof() && stream.peek() != '#')
+            {
+                size_t index;
+                if (!(stream >> index) || index == 0 || index > points.size())
+                    throw runtime_error("Expected a positive OBJ vertex index");
+
+                face.push_back(points[index - 1]);
+            }
+
+            if (face.size() > 1 && unify::equal(face.front(), face.back()))
+                face.pop_back();
+            if (face.size() < 3)
+                throw runtime_error("OBJ face has fewer than three vertices");
+        }
+    }
+
+    if (input.bad() || holes.empty())
+        throw runtime_error("Expected an exterior face and at least one hole");
+
+    return {std::move(exterior), std::move(holes)};
+}
+
+static constexpr double plateArea = 650464.7134;
+
+static std::pair<Polygon, Holes> readPlate(float scale)
+{
+    const auto file = fs::exists("plate.obj") ? "plate.obj" : "test/plate.obj";
+    auto [exterior, holes] = readContours(file, scale);
+    size_t count = exterior.size();
+    for (const auto& hole : holes)
+        count += hole.size();
+
+    if (holes.size() != 50 || count != 427)
+        throw runtime_error("Expected a plate with 427 vertices and 50 holes");
+
+    return {std::move(exterior), std::move(holes)};
+}
+
+static void checkRotatedPlate(const Point& u, const Point& v)
+{
+    auto [exterior, holes] = readPlate(1.f);
+    const auto rotate = [&](Polygon& contour)
+    {
+        for (auto& p : contour)
+            p = {p.x * u.x + p.y * v.x, p.x * u.y + p.y * v.y, p.x * u.z + p.y * v.z};
+    };
+
+    rotate(exterior);
+    for (auto& hole : holes)
+        rotate(hole);
+
+    // Only undo the rotation after unifying the contours in 3D.
+    auto polygon = unify::unify(exterior, holes);
+    for (auto& p : polygon)
+        p = {static_cast<float>(unify::dot(p, u)), static_cast<float>(unify::dot(p, v)), 0.f};
+
+    checkPolygon(polygon, 527, -plateArea);
+}
+
+static bool insideXY(const Polygon& contour, const Point& p)
+{
+    bool inside = false;
+    for (size_t i = 0; i < contour.size(); ++i)
+    {
+        const auto& a = contour[i];
+        const auto& b = contour[(i + 1) % contour.size()];
+        if ((a.y > p.y) == (b.y > p.y))
+            continue;
+
+        const double side = turnXY(a, b, p);
+        if (b.y > a.y ? side > 0 : side < 0)
+            inside = !inside;
+    }
+    return inside;
+}
+
+static bool nested(const Polygon& hole, const Holes& holes)
+{
+    for (const auto& other : holes)
+    {
+        if (&other == &hole)
+            continue;
+
+        const auto inside = [&](const Point& p)
+        {
+            return insideXY(other, p);
+        };
+
+        if (std::all_of(hole.begin(), hole.end(), inside))
+            return true;
+    }
+    return false;
+}
+
+static void checkObj(const fs::path& file)
+{
+    auto [exterior, holes] = readContours(file);
+    std::cout << holes.size() << " holes  ";
+    std::cout.flush();
+
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    auto polygon = unify::unify(exterior, holes);
+    const auto seconds = std::chrono::duration<double>(Clock::now() - start).count();
+    std::cout << polygon.size() << " points  " << seconds << " s in unify  ";
+
+    // Keep the original coordinates for unify. Measure relative to the first vertex
+    // to retain precision on tilted facets far from the origin.
+    const auto origin = exterior.front();
+    const auto normal = unify::normalPolygon(exterior);
+    const auto u = unify::normalize(unify::orthogonal(normal));
+    const auto v = unify::cross(normal, u);
+    const auto project = [&](Polygon& contour)
+    {
+        for (auto& p : contour)
+        {
+            const auto d = unify::subtract(p, origin);
+            p = {static_cast<float>(unify::dot(d, u)), static_cast<float>(unify::dot(d, v)), 0.f};
+        }
+    };
+
+    project(exterior);
+    project(polygon);
+    for (auto& hole : holes)
+        project(hole);
+
+    size_t count = exterior.size();
+    const double outside = areaXY(exterior);
+    double area = std::abs(outside);
+    for (const auto& hole : holes)
+    {
+        if (nested(hole, holes))
+            continue;
+
+        count += hole.size() + 2;
+        area -= std::abs(areaXY(hole));
+    }
+    if (area <= 0)
+        throw runtime_error("Non-positive area after subtracting holes");
+
+    checkPolygon(polygon, count, std::copysign(area, outside));
+}
+
+static vector<fs::path> contourFiles(const fs::path& source)
+{
+    if (fs::is_regular_file(source))
+        return {source};
+
+    vector<fs::path> files;
+    for (const auto& entry : fs::recursive_directory_iterator(source))
+    {
+        const auto ext = entry.path().extension();
+        if ((ext == ".obj" || ext == ".OBJ") && entry.is_regular_file())
+            files.push_back(entry.path());
+    }
+    if (files.empty())
+        throw runtime_error("No OBJ files in " + source.string());
+
+    std::sort(files.begin(), files.end());
+    return files;
+}
+
+static std::pair<Polygon, Holes> tubeSheet(size_t side)
+{
+    // Twelve points on a circle of radius 5. The gap between adjacent bores is 1/8.
+    const Polygon bore = {{5, 0, 0}, {4, -3, 0}, {3, -4, 0}, {0, -5, 0}, {-3, -4, 0}, {-4, -3, 0},
+                          {-5, 0, 0}, {-4, 3, 0}, {-3, 4, 0}, {0, 5, 0}, {3, 4, 0}, {4, 3, 0}};
+    constexpr float pitch = 10.125f;
+    const float width = static_cast<float>(side) * pitch;
+    Polygon exterior = {{0, 0, 0}, {width, 0, 0}, {width, width, 0}, {0, width, 0}};
+    Holes holes;
+    holes.reserve(side * side);
+    for (size_t row = 0; row < side; ++row)
+    {
+        for (size_t column = 0; column < side; ++column)
+        {
+            auto& hole = holes.emplace_back(bore);
+            for (auto& p : hole)
+            {
+                p.x += (static_cast<float>(column) + 0.5f) * pitch;
+                p.y += (static_cast<float>(row) + 0.5f) * pitch;
+            }
+        }
+    }
+    return {std::move(exterior), std::move(holes)};
+}
+
+static void tilt(Polygon& polygon)
+{
+    // Orthogonal axes of length 3 keep the 1/16 grid exact even at this offset.
+    for (auto& p : polygon)
+        p = {1000000.f + p.x - 2 * p.y, -1000000.f + 2 * p.x - p.y, 500000.f + 2 * p.x + 2 * p.y};
+}
+
+static void checkMaze()
+{
+    // Alternating cuts leave just four units to get around the tip of each wall.
+    Polygon exterior = {{0, 0, 0}};
+    for (float x = 10; x < 330; x += 20)
+        exterior.insert(exterior.end(), {{x - 2, 0, 0}, {x - 2, 96, 0}, {x + 2, 96, 0}, {x + 2, 0, 0}});
+
+    exterior.insert(exterior.end(), {{330, 0, 0}, {330, 100, 0}});
+    for (float x = 320; x > 0; x -= 20)
+        exterior.insert(exterior.end(), {{x + 2, 100, 0}, {x + 2, 4, 0}, {x - 2, 4, 0}, {x - 2, 100, 0}});
+
+    exterior.emplace_back(0.f, 100.f, 0.f);
+    Holes holes;
+    holes.reserve(330);
+    for (float x = 5; x < 330; x += 10)
+    {
+        for (float y = 5; y < 100; y += 10)
+        {
+            constexpr float w = 2.96875f;
+            constexpr float h = 4.96875f;
+            holes.push_back({{x - w, y - h, 0}, {x - w, y + h, 0}, {x + w, y + h, 0}, {x + w, y - h, 0}});
+        }
+    }
+    checkContours(exterior, holes);
+}
+
+static void checkSeal(float gap)
+{
+    // The centre bore is reachable through every C-shaped slot, never inside one.
+    const Polygon exterior = {{-100, -100, 0}, {100, -100, 0}, {100, 100, 0}, {-100, 100, 0}};
+    Holes holes = {{{-1, -1, 0}, {-1, 1, 0}, {1, 1, 0}, {1, -1, 0}}};
+    holes.reserve(49);
+    for (size_t i = 0; i < 48; ++i)
+    {
+        const float r = 3 + 2 * static_cast<float>(i);
+        const float s = r - 1;
+        const float g = gap / 2;
+        Polygon slot = {{r, -g, 0}, {r, -r, 0}, {-r, -r, 0}, {-r, r, 0}, {r, r, 0}, {r, g, 0},
+                        {s, g, 0}, {s, s, 0}, {-s, s, 0}, {-s, -s, 0}, {s, -s, 0}, {s, -g, 0}};
+        if (i % 2 == 1)
+        {
+            for (auto& p : slot)
+            {
+                p.x = -p.x;
+                p.y = -p.y;
+            }
+        }
+        holes.push_back(std::move(slot));
+    }
+    checkContours(exterior, holes);
+}
+
+static Polygon gear(float x, float y, float root, float tip, size_t teeth)
+{
+    Polygon polygon;
+    polygon.reserve(2 * teeth);
+    for (size_t i = 0; i < 2 * teeth; ++i)
+    {
+        const double angle = std::numbers::pi * static_cast<double>(i) / static_cast<double>(teeth);
+        const float radius = i % 2 == 0 ? root : tip;
+        polygon.emplace_back(x + radius * static_cast<float>(std::cos(angle)),
+                             y + radius * static_cast<float>(std::sin(angle)), 0.f);
+    }
+    return polygon;
+}
+
+static void checkGear()
+{
+    const auto exterior = gear(0, 0, 180, 200, 128);
+    Holes holes;
+    holes.reserve(241);
+    holes.push_back(gear(0, 0, 50, 73, 96));
+    for (size_t ring = 0; ring < 5; ++ring)
+    {
+        const size_t count = 32 + 8 * ring;
+        const float radius = 84 + 20 * static_cast<float>(ring);
+        for (size_t i = 0; i < count; ++i)
+        {
+            const double angle = 2 * std::numbers::pi * (static_cast<double>(i) + 0.5) / static_cast<double>(count);
+            const float x = radius * static_cast<float>(std::cos(angle));
+            const float y = radius * static_cast<float>(std::sin(angle));
+            holes.push_back(gear(x, y, 3, 8, 7));
+        }
+    }
+    for (auto& hole : holes)
+        std::reverse(hole.begin(), hole.end());
+
+    checkContours(exterior, holes);
+}
+
+int main(int argc, char* argv[])
+{
+    const bool obj = argc >= 3 && string(argv[1]) == "--obj";
+    if (argc > 1 && !obj && (argc != 2 || string(argv[1]) != "--stress"))
+    {
+        std::cerr << "Usage: UnifyPolygonTests [--stress | --obj <file or directory> ...]\n";
+        return 2;
+    }
+
+    size_t failed = 0;
+    size_t total = 0;
+    const auto test = [&](const string& name, auto run)
+    {
+        ++total;
+        try
+        {
+            run();
+            std::cout << "PASS  " << name << '\n';
+        }
+        catch (const std::exception& error)
+        {
+            ++failed;
+            std::cout << "FAIL  " << name << " - " << error.what() << '\n';
+        }
+    };
+
+    if (obj)
+    {
+        for (int i = 2; i < argc; ++i)
+        {
+            try
+            {
+                for (const auto& file : contourFiles(argv[i]))
+                {
+                    test(file.string(), [&]
+                    {
+                        checkObj(file);
+                    });
+                }
+            }
+            catch (const std::exception& error)
+            {
+                std::cerr << error.what() << '\n';
+                return 2;
+            }
+        }
+        std::cout << total - failed << " passed, " << failed << " failed\n";
+        return failed == 0 ? 0 : 1;
+    }
+
+    Polygon exterior = {{0, 0, 0}, {10, 0, 0}, {10, 10, 0}, {0, 10, 0}};
+    Polygon hole = {{4, 4, 0}, {4, 6, 0}, {6, 6, 0}, {6, 4, 0}};
+
+    test("README example", [&]
+    {
+        checkPolygon(unify::unify(exterior, {hole}), 10, 96);
+    });
+
+    test("Nested hole", [&]
+    {
+        const Polygon inner = {{4.5f, 4.5f, 0}, {4.5f, 5.5f, 0}, {5.5f, 5.5f, 0}, {5.5f, 4.5f, 0}};
+        checkPolygon(unify::unify(exterior, {hole, inner}), 10, 96);
+    });
+
+    test("Closed contours", [=]() mutable
+    {
+        exterior.push_back(exterior.front());
+        hole.push_back(hole.front());
+        checkPolygon(unify::unify(exterior, {hole}), 10, 96);
+    });
+
+    test("Reversed winding", [=]() mutable
+    {
+        std::reverse(exterior.begin(), exterior.end());
+        std::reverse(hole.begin(), hole.end());
+        checkPolygon(unify::unify(exterior, {hole}), 10, -96);
+    });
+
+    test("Tilted plane", [=]() mutable
+    {
+        for (auto& p : exterior)
+            p.z = p.x + p.y;
+        for (auto& p : hole)
+            p.z = p.x + p.y;
+
+        const auto polygon = unify::unify(exterior, {hole});
+        checkPolygon(polygon, 10, 96);
+        for (const auto& p : polygon)
+        {
+            if (p.z != p.x + p.y)
+                throw runtime_error("Point left the plane");
+        }
+    });
+
+    test("Supplied normals preserve turn tolerance", [&]
+    {
+        const Point q{0, unify::epsilon / 2, 0};
+        for (const float z : {4.f, -4.f, unify::epsilon / 2, -unify::epsilon / 2})
+        {
+            auto outside = exterior;
+            Holes holes{hole};
+            const unify::PolygonContours<Point> contours(outside, holes, Point{0, 0, z});
+            if (!unify::equal(contours.normal, Point{0, 0, -1}))
+                throw runtime_error("Expected a unit normal aligned with the exterior");
+
+            if (unify::turn(Point{}, Point{1, 0, 0}, contours.normal, q) != TurnDirection::NoTurn)
+                throw runtime_error("Scaling the supplied normal changed the turn tolerance");
+        }
+    });
+
+    test("Supplied and automatic normals on a tilted plane", [=]() mutable
+    {
+        tilt(exterior);
+        tilt(hole);
+        const auto normal = unify::normalPolygon(exterior);
+        const auto expected = unify::unify(exterior, {hole});
+        for (const float scale : {8.f, -8.f, unify::epsilon / 2})
+        {
+            auto outside = exterior;
+            Holes holes{hole};
+            const auto [indices, points] = unify::unifyContours(outside, holes, unify::multiply(normal, scale));
+            if (indices.size() != expected.size())
+                throw runtime_error("Supplied normal changed the vertex count");
+
+            for (size_t i = 0; i < indices.size(); ++i)
+            {
+                if (!unify::equal(points.at(indices[i]), expected[i]))
+                    throw runtime_error("Supplied normal changed the polygon at vertex " + to_string(i));
+            }
+        }
+    });
+
+    test("Reject a zero normal before consuming the contours", [&]
+    {
+        auto outside = exterior;
+        Holes holes{hole};
+        try
+        {
+            unify::unifyContours(outside, holes, Point{});
+        }
+        catch (const runtime_error& error)
+        {
+            if (string(error.what()) != "Normal not defined" || outside.empty() || holes.empty())
+                throw;
+            return;
+        }
+        throw runtime_error("Expected a zero normal to be rejected");
+    });
+
+    test("Divide by small nonzero factors", []
+    {
+        constexpr float e = unify::epsilon;
+        for (const float factor : {e, -e, e / 2, -e / 2})
+        {
+            const Point v{factor, -2 * factor, 4 * factor};
+            const auto result = unify::divide(v, factor);
+            if (result.x != 1 || result.y != -2 || result.z != 4)
+                throw runtime_error("Incorrect quotient for a small divisor");
+        }
+    });
+
+    test("Divide rejects positive and negative zero", []
+    {
+        for (const float factor : {0.f, -0.f})
+        {
+            try
+            {
+                unify::divide(Point{1, 2, 3}, factor);
+            }
+            catch (const runtime_error&)
+            {
+                continue;
+            }
+            throw runtime_error("Expected division by zero to throw");
+        }
+    });
+
+    test("Normalize zero and short vectors", []
+    {
+        const auto zero = unify::normalize(Point{});
+        if (zero.x != 0 || zero.y != 0 || zero.z != 0)
+            throw runtime_error("Expected the zero vector to remain unchanged");
+
+        const auto direction = unify::normalize(Point{-0.5f * unify::epsilon, 0, 0});
+        if (direction.x != -1 || direction.y != 0 || direction.z != 0)
+            throw runtime_error("Expected a unit vector below the distance tolerance");
+    });
+
+    test("Normalize preserves double precision", []
+    {
+        const auto direction = unify::normalize(unify::detail::Vector{0, 3, 4});
+        if (direction.x != 0 || !std::isfinite(direction.y) || !std::isfinite(direction.z) ||
+            std::abs(direction.y - 0.6) > 1e-15 || std::abs(direction.z - 0.8) > 1e-15)
+        {
+            throw runtime_error("Expected a double precision unit vector");
+        }
+    });
+
+    test("Orthogonal on and near the Z axis", []
+    {
+        constexpr float e = unify::epsilon;
+        for (const float z : {1.f, -1.f})
+        {
+            if (!unify::equal(unify::orthogonal(Point{0, 0, z}), Point{1, 0, 0}))
+                throw runtime_error("Expected the X axis for a normal along Z");
+
+            for (const Point normal : {Point{e / 2, 0, z}, Point{-e / 2, e, z}})
+            {
+                const auto u = unify::orthogonal(normal);
+                if (unify::dot(u, u) == 0.0 || unify::dot(u, normal) != 0.0)
+                    throw runtime_error("Expected a nonzero vector perpendicular to the normal");
+            }
+        }
+    });
+
+    test("Small YZ square with both windings", []
+    {
+        constexpr float side = 0.0005f;
+        Polygon square = {{0, 0, 0}, {0, side, 0}, {0, side, side}, {0, 0, side}};
+        if (!unify::equal(unify::normalPolygon(square), Point{-1, 0, 0}))
+            throw runtime_error("Expected the normal to point along negative X");
+
+        std::reverse(square.begin(), square.end());
+        if (!unify::equal(unify::normalPolygon(square), Point{1, 0, 0}))
+            throw runtime_error("Expected the reversed normal to point along positive X");
+    });
+
+    test("Tilted triangle near the area tolerance", []
+    {
+        // Each nonzero area component is 0.8 * epsilon2, but the vector length exceeds epsilon2.
+        constexpr float base = 2.f * unify::epsilon;
+        constexpr float height = 0.4f * unify::epsilon;
+        const Polygon triangle = {{0, 0, 0}, {base, 0, 0}, {2 * base, height, height}};
+        const auto component = std::sqrt(0.5f);
+        if (!unify::equal(unify::normalPolygon(triangle), Point{0, component, -component}, 1e-6f))
+            throw runtime_error("Expected the normal of the tilted triangle");
+    });
+
+    test("Fallback normal for thin polygons with both windings", []
+    {
+        // Scale both axes with epsilon so the narrow gaps stay representable in float.
+        constexpr float e = unify::epsilon;
+        constexpr float ratio = 1'000'000.f;
+        constexpr float span = ratio * e;
+        constexpr float gap = e / ratio;
+        const Polygon narrow = {{0, 0, 0}, {0, 2 * span, 0}, {0, 8 * span, 0.5f * e},
+                                {0, 2 * span - 2 * e, -0.23f * gap}};
+        const Polygon arrow = {{0, 0, 0}, {0, 4 * e, 0}, {0, 2 * e, 0.5f * e}, {0, 5.25f * e, -0.125f * e}};
+        const Polygon bent = {{0, 0, 0}, {0, span, 0}, {0, 2 * span, 0.5f * e}, {0, 3 * span, -0.5f * e},
+                              {0, 2 * span, 0.5f * e - 0.125f * gap}, {0, span, -0.125f * gap}};
+
+        // Without the area vector the first triangle determines the direction.
+        if (!unify::equal(unify::fastApproxNormalPolygon(narrow), Point{-1, 0, 0}))
+            throw runtime_error("Expected the normal of the first triangle");
+
+        // A local triangle can have the opposite winding to the entire polygon.
+        for (auto polygon : {narrow, arrow, bent})
+        {
+            for (const float sign : {1.f, -1.f})
+            {
+                for (size_t i = 0; i < polygon.size(); ++i)
+                {
+                    if (!unify::equal(unify::normalPolygon(polygon), Point{sign, 0, 0}))
+                        throw runtime_error("Incorrect fallback normal at start vertex " + to_string(i));
+
+                    std::rotate(polygon.begin(), polygon.begin() + 1, polygon.end());
+                }
+                std::reverse(polygon.begin(), polygon.end());
+            }
+        }
+    });
+
+    test("Collinear points keep the default normal", []
+    {
+        // Newell's sum can leave a small negative Z component for this ordering.
+        const Polygon line = {{0.00001f, 0.00001f, 0}, {0.125f, 0.125f, 0}, {1, 1, 0}, {0, 0, 0}};
+        if (!unify::equal(unify::normalPolygon(line), Point{0, 0, 1}))
+            throw runtime_error("Expected positive Z for collinear points");
+    });
+
+    test("Turn tolerance on short and long edges", []
+    {
+        const Point a{0, 0, 0};
+        const Point normal{0, 0, 1};
+        for (const float length : {0.001f, 1.f, 1000.f})
+        {
+            const Point b{length, 0, 0};
+            const auto u = unify::subtract(b, a);
+            const auto reverse = unify::subtract(a, b);
+            const Point inside{length * 0.5f, 0.5f * unify::epsilon, 0};
+            const Point outside{length * 0.5f, 2.f * unify::epsilon, 0};
+
+            if (unify::turn(a, u, normal, inside) != TurnDirection::NoTurn ||
+                unify::turn(b, reverse, normal, inside) != TurnDirection::NoTurn)
+            {
+                throw runtime_error("Expected NoTurn within tolerance on edge of length " + to_string(length));
+            }
+
+            if (unify::turn(a, u, normal, outside) != TurnDirection::Left ||
+                unify::turn(b, reverse, normal, outside) != TurnDirection::Right)
+            {
+                throw runtime_error("Incorrect turn outside tolerance on edge of length " + to_string(length));
+            }
+        }
+    });
+
+    test("Convex and reflex sectors with short and long edges", []
+    {
+        const Point p{0, 0, 0};
+        const Point normal{0, 0, 1};
+        constexpr float within = 0.5f * unify::epsilon;
+        constexpr float beyond = 2.f * unify::epsilon;
+
+        for (const float length : {0.001f, 1000.f})
+        {
+            const Point u{length, 0, 0};
+            const Point v{0, length, 0};
+
+            if (!unify::pointInSector(p, u, v, p, normal) || !unify::pointInSector(p, u, v, u, normal) ||
+                !unify::pointInSector(p, u, v, v, normal))
+            {
+                throw runtime_error("Sector excluded its vertex or boundary");
+            }
+
+            if (!unify::pointInSector(p, u, v, {1, -within, 0}, normal) ||
+                unify::pointInSector(p, u, v, {-beyond, 1, 0}, normal))
+            {
+                throw runtime_error("Incorrect 90 degree sector for edge length " + to_string(length));
+            }
+
+            if (!unify::pointInSector(p, v, u, {within, 1, 0}, normal) ||
+                unify::pointInSector(p, v, u, {1, beyond, 0}, normal))
+            {
+                throw runtime_error("Incorrect 270 degree sector for edge length " + to_string(length));
+            }
+        }
+    });
+
+    test("Distance to a short segment", []
+    {
+        const Point a{0, 0, 0};
+        const Point b{0.001f, 0, 0};
+        constexpr float inside = 0.5f * unify::epsilon;
+        constexpr float outside = 2.f * unify::epsilon;
+
+        if (!unify::pointOnLine({0.0005f, 0, inside}, a, b) || unify::pointOnLine({0.0005f, 0, outside}, a, b))
+            throw runtime_error("Incorrect distance to the segment");
+
+        if (!unify::pointOnLine({-inside, 0, 0}, a, b) || unify::pointOnLine({-outside, 0, 0}, a, b) ||
+            !unify::pointOnLine({b.x + inside, 0, 0}, a, b) || unify::pointOnLine({b.x + outside, 0, 0}, a, b))
+        {
+            throw runtime_error("Incorrect distance past an endpoint");
+        }
+
+        if (!unify::pointOnLine({0, inside, 0}, a, a) || unify::pointOnLine({0, outside, 0}, a, a))
+            throw runtime_error("Incorrect distance to a zero-length segment");
+
+        const Point normal{0, 0, 1};
+        if (!unify::lineIntersectLine(a, b, {-inside, -1, 0}, {-inside, 1, 0}, normal) ||
+            unify::lineIntersectLine(a, b, {-outside, -1, 0}, {-outside, 1, 0}, normal))
+        {
+            throw runtime_error("Incorrect tolerance for a crossing past an endpoint");
+        }
+    });
+
+    test("Crossing near the end of a long segment", []
+    {
+        const Point a{-1000, 0, 0};
+        const Point b{0.001f, 0, 0};
+        const Point p{0.00099f, 0, 0};
+        const Point c{p.x, -1, 0};
+        const Point d{p.x, 1, 0};
+        const Point normal{0, 0, 1};
+
+        if (!unify::pointOnLine(p, a, b) || !unify::pointOnLine(p, b, a))
+            throw runtime_error("Missed a point just inside the segment");
+
+        if (!unify::lineIntersectLine(a, b, c, d, normal) || !unify::lineIntersectLine(b, a, c, d, normal))
+            throw runtime_error("Missed a crossing just inside the segment");
+
+        if (unify::lineIntersectLine(a, b, {0.0011f, -1, 0}, {0.0011f, 1, 0}, normal))
+            throw runtime_error("Accepted a crossing outside the segment");
+    });
+
+    test("Short and nearly parallel segments", []
+    {
+        const Point a{0, 0, 0};
+        const Point normal{0, 0, 1};
+        if (!unify::lineIntersectLine(a, {0.001f, 0, 0}, {0.0005f, -0.001f, 0}, {0.0005f, 0.001f, 0}, normal))
+            throw runtime_error("Short perpendicular segments treated as parallel");
+
+        const Point b{1000000, 0, 0};
+        const Point c{0, -2.f * unify::epsilon * b.x, 0};
+        if (!unify::lineIntersectLine(a, b, c, {b.x, 10.f * unify::epsilon, 0}, normal))
+            throw runtime_error("Missed a shallow crossing");
+
+        double t1 = 0.0, t2 = 0.0;
+        if (unify::intersect(a, b, c, b, t1, t2) ||
+            unify::intersect(a, b, c, {b.x, 0.5f * unify::epsilon * b.x, 0}, t1, t2))
+        {
+            throw runtime_error("Expected parallel lines within angular tolerance");
+        }
+    });
+
+    test("Small square centroid with both windings", []
+    {
+        constexpr float side = 0.0005f;
+        Polygon square = {{2, 0, 0}, {2, side, 0}, {2, side, side}, {2, 0, side}};
+        const Point expected{2, side / 2, side / 2};
+        const auto normal = unify::normalPolygon(square);
+
+        if (!unify::equal(unify::centroidPolygon(square, normal), expected))
+            throw runtime_error("Incorrect centroid for a small YZ square");
+
+        std::reverse(square.begin(), square.end());
+        if (!unify::equal(unify::centroidPolygon(square, normal), expected))
+            throw runtime_error("Reversing the winding changed the centroid");
+    });
+
+    test("Centroid near the area tolerance", []
+    {
+        constexpr float e = unify::epsilon;
+        const Polygon triangle = {{0, 0, 1}, {4 * e, 0, 1}, {0, e, 1}};
+        const Point expected{4 * e / 3, e / 3, 1};
+        for (const float z : {1.f, -0.01f, 10.f})
+        {
+            const Point normal{0, 0, z};
+            if (!unify::equal(unify::centroidPolygon(triangle, normal), expected, 0.01f * e))
+                throw runtime_error("Scaling the normal changed the centroid");
+        }
+
+        const Polygon thin = {{0, 0, 1}, {4 * e, 0, 1}, {0, e / 8, 1}};
+        if (!unify::equal(unify::centroidPolygon(thin, Point{0, 0, 10}), Point{}))
+            throw runtime_error("Expected a zero centroid below the area tolerance");
+    });
+
+    test("Concave centroid at large coordinates", []
+    {
+        // Scaling the L by 14 puts its centroid exactly at (19, 19, 0) before translation.
+        Polygon shape = {{0, 56, 0}, {14, 56, 0}, {14, 14, 0}, {56, 14, 0}, {56, 0, 0}, {0, 0, 0}};
+        const Point offset{1000000, 1000000, 0};
+        for (auto& p : shape)
+            p = unify::add(p, offset);
+
+        const Point expected{1000019, 1000019, 0};
+        const auto normal = unify::normalPolygon(shape);
+        for (size_t i = 0; i < shape.size(); ++i)
+        {
+            if (!unify::equal(unify::centroidPolygon(shape, normal), expected))
+                throw runtime_error("Incorrect centroid at start vertex " + to_string(i));
+
+            std::rotate(shape.begin(), shape.begin() + 1, shape.end());
+        }
+    });
+
+    test("Concave centroid", []
+    {
+        const Polygon shape = {{0, 4, 0}, {1, 4, 0}, {1, 1, 0}, {4, 1, 0}, {4, 0, 0}, {0, 0, 0}};
+        const auto normal = unify::normalPolygon(shape);
+        const auto center = unify::centroidPolygon(shape, normal);
+        constexpr double expected = 19.0 / 14.0;
+        if (!std::isfinite(center.x) || !std::isfinite(center.y) || center.z != 0 ||
+            std::abs(center.x - expected) > 1e-6 || std::abs(center.y - expected) > 1e-6)
+        {
+            throw runtime_error("Expected centroid (19/14, 19/14, 0), got (" + to_string(center.x) + ", " +
+                                to_string(center.y) + ", " + to_string(center.z) + ")");
+        }
+    });
+
+    const Polygon outline = {{0, 0, 0}, {100, 0, 0}, {100, 240, 0}, {75, 14, 0}, {60, 100, 0},
+                             {50, 30, 0}, {40, 100, 0}, {25, 14, 0}, {0, 240, 0}};
+    Polygon uShape = {{10, 10, 0}, {10, 90, 0}, {12, 90, 0}, {12, 12, 0},
+                      {88, 12, 0}, {88, 90, 0}, {90, 90, 0}, {90, 10, 0}};
+    for (size_t i = 0; i < uShape.size(); ++i)
+    {
+        test("U-shaped hole starting at vertex " + to_string(i), [&]
+        {
+            checkPolygon(unify::unify(outline, {uShape}), 19, 8888);
+        });
+        std::rotate(uShape.begin(), uShape.begin() + 1, uShape.end());
+    }
+
+    for (const float scale : {1.f, 0.001f, 0.0003f, 0.0001f})
+    {
+        test("plate.obj at scale " + to_string(scale), [scale]
+        {
+            const auto [outside, holes] = readPlate(scale);
+            checkPolygon(unify::unify(outside, holes), 527, -plateArea * scale * scale);
+        });
+    }
+
+    test("plate.obj in XZ", []
+    {
+        checkRotatedPlate({1, 0, 0}, {0, 0, 1});
+    });
+    test("plate.obj in YZ", []
+    {
+        checkRotatedPlate({0, 1, 0}, {0, 0, 1});
+    });
+    test("plate.obj rotated about multiple axes", []
+    {
+        checkRotatedPlate({1.f / 3, 2.f / 3, 2.f / 3}, {-2.f / 3, -1.f / 3, 2.f / 3});
+    });
+
+#if __has_include(<Triangulate3DPolygon/TriangulatePolygon.h>)
+    test("plate.obj triangulated", []
+    {
+        const auto [outside, holes] = readPlate(1.f);
+        const auto polygon = unify::unify(outside, holes);
+        vector<triangulate::Point> points;
+        points.reserve(polygon.size());
+        for (const auto& p : polygon)
+            points.emplace_back(p.x, p.y, p.z);
+
+        const auto triangles = triangulate::triangulate(points);
+        if (triangles.size() != 525)
+            throw runtime_error("Expected 525 triangles, got " + to_string(triangles.size()));
+
+        double area = 0;
+        for (const auto& triangle : triangles)
+            area += std::abs(turnXY(triangle.p0, triangle.p1, triangle.p2)) / 2;
+
+        if (!std::isfinite(area) || std::abs(area - plateArea) > plateArea * 1e-6)
+            throw runtime_error("Unexpected triangulated area " + to_string(area));
+    });
+#else
+    std::cout << "SKIP  plate.obj triangulated (Triangulate3DPolygon not on the include path)\n";
+#endif
+
+    test("Labyrinth seal, 48 slots and centre bore", []
+    {
+        checkSeal(1.f);
+    });
+    test("Labyrinth seal, openings of 1/32", []
+    {
+        checkSeal(1.f / 32);
+    });
+    test("Maze, 32 walls and 330 holes", checkMaze);
+    test("128-tooth gear, 241 concave holes", checkGear);
+    test("Tilted tube sheet, 256 bores at large coordinates", []
+    {
+        auto [sheet, bores] = tubeSheet(16);
+        tilt(sheet);
+        for (auto& bore : bores)
+            tilt(bore);
+
+        checkContours(sheet, bores);
+    });
+
+    if (argc == 2)
+    {
+        std::cout << "Running the 1024-bore stress test...\n";
+        std::cout.flush();
+        test("Tube sheet, 1024 bores", []
+        {
+            const auto [sheet, bores] = tubeSheet(32);
+            checkContours(sheet, bores);
+        });
+    }
+
+    std::cout << total - failed << " passed, " << failed << " failed\n";
+    return failed == 0 ? 0 : 1;
+}

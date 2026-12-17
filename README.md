@@ -83,7 +83,7 @@ A triangulation routine expects one polygon without holes. That is what `unify` 
 
 The plate in the picture above is used as the test.
 
-- [plate.obj](plate.obj) — a plate with 50 holes, where the first face is the exterior polygon and the other 50 faces are its holes
+- [plate.obj](test/plate.obj) — a plate with 50 holes, where the first face is the exterior polygon and the other 50 faces are its holes
 
 Download/copy plate.obj to a location on your machine (e.g. C:\temp\plate.obj) and run the example below. The file is read with [WavefrontOBJ](https://github.com/StefanJohnsen/WavefrontOBJ).
 
@@ -131,6 +131,11 @@ A polygon with `n` points is cut into `n - 2` triangles, so the 527 points of th
 *The unified plate triangulated into 525 triangles. A bridge has no area, so it is left as an edge between two triangles.*
 
 Both headers are given the same point type, here `triangulate::Point`. A point type of your own works as well. `unify::Point` can not be passed to `triangulate::triangulate`, since the two namespaces hold helper functions with the same names and the calls become ambiguous.
+
+## Tests
+
+See the [test guide](test/README.md) for build commands, illustrated examples and results.
+The tests need only a C++20 compiler and the standard library.
 
 ## References
 The following sources have been utilized in the development of this solution.
