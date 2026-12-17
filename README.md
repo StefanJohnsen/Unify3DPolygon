@@ -7,9 +7,6 @@ A header-only file providing a template-based solution for unifying a three-dime
 - C++ 20 Standard and above
 - Standard Template Library (STL)
 
-![A plate with 50 holes, before and after unify](pictures/pic-01.png)
-*A plate with 50 holes, before and after `unify`. The 51 polygons become one polygon, where every hole is connected through a bridge that is walked once in each direction.*
-
 ### Supported polygons
 The solution works for all kinds of 3D non-complex polygons, concave or convex, open or closed.
 
@@ -90,6 +87,9 @@ To supply a normal, call `unify::unifyContours(exterior, interior, normal)` and 
 
 ## Practical example (triangulate a plate with 50 holes)
 A triangulation routine expects one polygon without holes. That is what `unify` returns, so the unified polygon can be passed straight on to [Triangulate3DPolygon](https://github.com/StefanJohnsen/Triangulate3DPolygon), which triangulates a 3D polygon by cutting ears.
+
+![A plate with 50 holes, before and after unify](pictures/pic-01.png)
+*A plate with 50 holes, before and after `unify`. The 51 polygons become one polygon, where every hole is connected through a bridge that is walked once in each direction.*
 
 The plate in the picture above is used as the test.
 
