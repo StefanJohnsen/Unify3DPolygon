@@ -1,3 +1,5 @@
+![A tilted polygon before and after Unify3DPolygon connects its three holes to the outer contour. Orange lines show the bridges and red arrows show the surface normal.](pictures/banner.png)
+
 # Unify 3D polygon
 A header-only file providing a template-based solution for unifying a three-dimensional non-complex polygon with its interior polygons (holes) into one single polygon. Every hole is connected through a bridge, which is useful before triangulation and other algorithms that expect a polygon without holes. This solution is self-contained and does not rely on external libraries, with the only dependency being the C++ standard library.
 

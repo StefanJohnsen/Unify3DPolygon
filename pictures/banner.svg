@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 1728 910" width="1728" height="910" font-family="Segoe UI, Arial, sans-serif">
+  <title>Unify3DPolygon</title>
+  <desc>Two views of a tilted plate with three holes. The orange bridges join each hole to the outer contour.
+    Both red arrows are perpendicular to the plane of the plate.</desc>
+  <defs>
+    <radialGradient id="sky" cx="51%" cy="52%" r="67%">
+      <stop stop-color="#30235c"/>
+      <stop offset=".58" stop-color="#191038"/>
+      <stop offset="1" stop-color="#060414"/>
+    </radialGradient>
+    <linearGradient id="grid" x2="0" y2="1">
+      <stop stop-color="#9b73f3" stop-opacity="0"/>
+      <stop offset="1" stop-color="#9b73f3" stop-opacity=".19"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2=".45">
+      <stop stop-color="#052d78"/>
+      <stop offset=".6" stop-color="#014fa9"/>
+      <stop offset="1" stop-color="#087ace"/>
+    </linearGradient>
+    <linearGradient id="arrow">
+      <stop stop-color="white" stop-opacity="0"/>
+      <stop offset="1" stop-color="white"/>
+    </linearGradient>
+
+    <!-- In plate coordinates all four contours and the bridges have z = 0.
+         Project (x, y, z) to (x - 0.25y, 0.4y - 0.8z), then rotate both views by 22 degrees. -->
+    <path id="contours" fill-rule="evenodd" stroke-linejoin="round"
+          d="M-300 -270 L144 -270 L298 -96 L310 270 L-184 270 L-344 -12 Z
+             M-195 -148 L-270 -18.1 L-120 -18.1 Z
+             M-56 34 L-56 182 L92 182 L92 34 Z
+             M175 -110 L104.62 -58.87 L131.5 23.87 L218.5 23.87 L245.38 -58.87 Z"/>
+
+    <!-- Undo the projection for the vertex dots so they remain round. -->
+    <marker id="vertex" markerUnits="userSpaceOnUse" markerWidth="26" markerHeight="46" refX="13" refY="23">
+      <circle transform="translate(13 23) matrix(1 0 0.625 2.5 0 0)" r="7.5" fill="white"/>
+    </marker>
+    <g id="plate" transform="matrix(1 0 -0.25 0.4 0 0)">
+      <use xlink:href="#contours" fill="url(#blue)" stroke="white" stroke-width="5"/>
+      <!-- Only the second view supplies a stroke for the bridges. -->
+      <path d="M-300 -270 L-195 -148" stroke-width="11"/>
+      <path d="M-184 270 L-56 182" stroke-width="19"/>
+      <path d="M298 -96 L245.38 -58.87" stroke-width="19"/>
+      <use xlink:href="#contours" fill="none" stroke="none" marker-start="url(#vertex)"
+           marker-mid="url(#vertex)" marker-end="url(#vertex)"/>
+    </g>
+    <g id="normal" transform="translate(8 -34)" fill="#ff2b35">
+      <path d="M0 0 H51 M0 -20 H20 V0" fill="none" stroke="#d6ebff" stroke-width="2.6"/>
+      <circle r="7.5"/>
+      <path d="M0 -7 V-214" fill="none" stroke="#ff2b35" stroke-width="4" stroke-dasharray="18 12"/>
+      <path d="M0 -242 L-12 -204 H12 Z"/>
+    </g>
+  </defs>
+
+  <rect width="1728" height="910" fill="url(#sky)"/>
+  <g fill="none" stroke="url(#grid)" stroke-width="1.6">
+    <path d="M432 540 L-576 910 M480 540 L-416 910 M528 540 L-256 910 M576 540 L-96 910
+             M624 540 L64 910 M672 540 L224 910 M720 540 L384 910 M768 540 L544 910
+             M816 540 L704 910 M864 540 V910 M912 540 L1024 910 M960 540 L1184 910
+             M1008 540 L1344 910 M1056 540 L1504 910 M1104 540 L1664 910 M1152 540 L1824 910
+             M1200 540 L1984 910 M1248 540 L2144 910 M1296 540 L2304 910
+             M0 560 H1728 M0 582 H1728 M0 609 H1728 M0 642 H1728 M0 683 H1728
+             M0 735 H1728 M0 803 H1728 M0 893 H1728"/>
+  </g>
+
+  <g transform="translate(430 445) rotate(22)">
+    <use xlink:href="#plate"/>
+    <use xlink:href="#normal"/>
+  </g>
+  <path fill="url(#arrow)" d="M774 441 H855 V403 L949 465 855 527 V489 H774 Z"/>
+  <g transform="translate(1298 445) rotate(22)">
+    <use xlink:href="#plate" stroke="#ff8a13"/>
+    <use xlink:href="#normal"/>
+  </g>
+  <g text-anchor="middle" font-size="48" fill="#96c8ff">
+    <text x="864" y="124" font-size="78" font-weight="700" fill="white">Unify<tspan fill="#518cff">3DPolygon</tspan></text>
+    <text x="430" y="756">Polygon with holes</text>
+    <text x="1298" y="756">Unified polygon</text>
+  </g>
+</svg>
