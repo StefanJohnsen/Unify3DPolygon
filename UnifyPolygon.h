@@ -427,7 +427,7 @@ namespace unify
 		const T x = {1.f, 0.f, 0.f};
 		const T y = {0.f, 1.f, 0.f};
 
-		if (unify::zero(normal.x) && unify::zero(normal.y))
+        if (normal.x == 0.f && normal.y == 0.f)
 			return x;
 
 		return std::abs(normal.x) < std::abs(normal.y) ? unify::cross(normal, x) : unify::cross(normal, y);
