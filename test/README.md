@@ -56,6 +56,8 @@ To include **triangulation**, place [Triangulate3DPolygon](https://github.com/St
 
 The optional test triangulates the plate at its original scale and checks both the triangle count and the sum of the triangle areas. The colour illustrations below show additional triangulations made for this guide.
 
+For the [tube sheets](#tube-sheets) and [maze](#maze), a separate ear-clipping pass kept the vertex order from `unify` and called `triangulate::isEar` directly. The resulting meshes preserve the area and every contour edge. Each bridge is shared by two triangles.
+
 ## From bridges to triangles
 
 The gear splits into **4,288 triangles**. In this illustration, all 241 bridges become shared edges between pairs of triangles. The sum of the triangle areas matches the area of the gear to within 0.000001 square units.
@@ -84,12 +86,18 @@ The smaller sheet has 16 × 16 bores. The test tilts the sheet and moves one cor
 ![Tilted and flat tube sheets with two successive enlargements showing a bridge across a gap of one eighth of a unit](pictures/tilted.png)
 *Each bore has 12 vertices. The last panel shows the gap between two bores in the same row.*
 
+![Triangulated tube sheets with an enlarged XY projection of the tilted sheet and two close-ups of the flat sheet](pictures/tube-sheets-triangulated.png)
+*The tilted sheet contains **3,586 triangles** and the flat sheet contains **14,338**. The last panel shows two triangles meeting along the same 1/8-unit bridge as above.*
+
 ## Labyrinth seal
 
 Each of the 48 slots wraps around the square at the centre. Alternating the openings keeps the square accessible. The test repeats the model with the opening reduced from 1 unit to 1/32 of a unit. Both runs connect all 49 holes.
 
 ![Square labyrinth seal with a close-up of the bridges leading to the central opening](pictures/seal.png)
 *The close-up shows the wider openings. The bridge to the square fits through the innermost slot.*
+
+![Triangulated labyrinth seal with the two opening widths shown at the same scale and an enlarged view of the narrowest passage](pictures/seal-triangulated.png)
+*Triangulate3DPolygon produces **680 triangles** for each seal. The last panel shows the two thin triangles that fill the 1/32-unit opening beside the central square.*
 
 ## Maze
 
@@ -98,12 +106,8 @@ The 32 walls alternate between the top and bottom of the maze. Each of the 33 ch
 ![Maze with an enlarged view of the clearance beside a wall and the short bridge between two holes](pictures/maze.png)
 *The bridge in the last panel spans 1/16 of a unit, twice the clearance beside the wall.*
 
-## A centroid outside the polygon
-
-An L made from two overlapping 4 × 1 rectangles has area 7 and centroid (19/14, 19/14). The centroid lies in the open corner. This is why a hole's centroid alone cannot tell us whether a bridge can reach it.
-
-![L-shaped contour with its centroid in the open corner, five fourteenths of a unit from each inside edge](pictures/centroid.png)
-*After scaling the L by 14 and moving it by (1,000,000, 1,000,000, 0), all six starting vertices give the same centroid of (1,000,019, 1,000,019, 0).*
+![Maze triangulated around 330 rectangular holes, with details of a turn and the shared edge between two triangles](pictures/maze-triangulated.png)
+*The maze splits into **2,110 triangles**. The close-ups show the broad turn at the end of a wall and the narrow strip between two holes.*
 
 ## Other checks
 
