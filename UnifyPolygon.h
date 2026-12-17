@@ -618,29 +618,35 @@ namespace unify
 			return unify::multiply(unify::add(polygon.front(), polygon.back()), 0.5f);
 		}
 
-		const auto& origin = polygon[0];
-		auto totalArea = 0.0;
-		P weightedSum = {};
+        // Accumulate offsets to preserve small details far from the origin.
+        const auto origin = detail::asDouble(polygon[0]);
+        const auto direction = detail::asDouble(normal);
+        auto u = unify::subtract(detail::asDouble(polygon[1]), origin);
+        auto twiceArea = 0.0;
+        detail::Vector weightedSum{};
 
-		for (size_t i = 1; i < n - 1; ++i)
-		{
-			const auto& p = polygon[i];
-			const auto& q = polygon[i + 1];
+        for (size_t i = 2; i < n; ++i)
+        {
+            const auto v = unify::subtract(detail::asDouble(polygon[i]), origin);
+            const auto weight = unify::dot(unify::cross(u, v), direction);
 
-			const auto u = unify::subtract(p, origin);
-			const auto v = unify::subtract(q, origin);
+            weightedSum.x += (u.x + v.x) * weight;
+            weightedSum.y += (u.y + v.y) * weight;
+            weightedSum.z += (u.z + v.z) * weight;
+            twiceArea += weight;
+            u = v;
+        }
 
-			const auto area = 0.5f * unify::dot(unify::cross(u, v), normal);
-			const auto triCentroid = unify::divide(unify::add(unify::add(origin, p), q), 3.0f);
+        // Match normalPolygon's area tolerance even when the supplied normal is not a unit vector.
+        if (twiceArea * twiceArea <= unify::dot(direction, direction) * epsilon2 * epsilon2)
+            return {};
 
-			weightedSum = unify::add(weightedSum, unify::multiply(triCentroid, static_cast<float>(area)));
-			totalArea += area;
-		}
-
-		if (unify::zero(totalArea))
-			return {};
-
-		return unify::divide(weightedSum, static_cast<float>(totalArea));
+        const auto invArea = 1.0 / (3.0 * twiceArea);
+        return {
+            static_cast<decltype(normal.x)>(origin.x + weightedSum.x * invArea),
+            static_cast<decltype(normal.y)>(origin.y + weightedSum.y * invArea),
+            static_cast<decltype(normal.z)>(origin.z + weightedSum.z * invArea)
+        };
 	}
 
 	template <typename P = Point>
