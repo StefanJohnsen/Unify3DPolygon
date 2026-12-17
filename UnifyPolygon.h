@@ -297,50 +297,45 @@ namespace unify
 			polygon.pop_back();
 	}
 
-	// The normal of the first two edges in the polygon that span an area
-	template <typename T = Point>
-	T fastApproxNormalPolygon(const std::vector<T>& polygon)
-	{
-		const auto n = polygon.size();
+    // Use the first triangle with enough area to define a normal.
+    template <typename T = Point>
+    T fastApproxNormalPolygon(const std::vector<T>& polygon, const T& area = {})
+    {
+        const auto n = polygon.size();
 
-		if (n < 3)
-			return {0.0f, 0.0f, 1.0f};
+        if (n < 3)
+            return {0.0f, 0.0f, 1.0f};
 
-		const T& p0 = polygon[0];
+        const T& p0 = polygon[0];
 
-		for (size_t i = 1; i < n; ++i)
-		{
-			const T& p1 = polygon[i];
+        for (size_t i = 1; i < n; ++i)
+        {
+            const T& p1 = polygon[i];
+            const auto u = unify::subtract(p1, p0);
 
-			const auto u = unify::subtract(p1, p0); // First edge
+            if (unify::magnitude2(u) <= epsilon2)
+                continue;
 
-			if (unify::magnitude2(u) > epsilon2)
-			{
-				for (size_t j = i + 1; j < n; ++j)
-				{
-					const T& p2 = polygon[j];
+            for (size_t j = i + 1; j < n; ++j)
+            {
+                const auto v = unify::subtract(polygon[j], p1);
 
-					const auto v = unify::subtract(p2, p1); // Second edge
+                if (unify::magnitude2(v) <= epsilon2)
+                    continue;
 
-					if (unify::magnitude2(v) > epsilon2)
-					{
-						const auto normal = unify::cross(v, u);
+                const auto normal = unify::cross(v, u);
 
-						const auto length2 = unify::magnitude2(normal);
+                if (unify::dot(normal, normal) > epsilon2 * epsilon2)
+                {
+                    // A triangle in a concave polygon can have the opposite winding.
+                    const auto direction = unify::normalize(normal);
+                    return unify::dot(direction, area) < 0.0 ? unify::multiply(direction, -1.f) : direction;
+                }
+            }
+        }
 
-						if (length2 > epsilon2)
-						{
-							const float invLength = 1.0f / std::sqrt(length2);
-
-							return unify::multiply(normal, invLength);
-						}
-					}
-				}
-			}
-		}
-
-		return {0.0f, 0.0f, 1.0f};
-	}
+        return {0.0f, 0.0f, 1.0f};
+    }
 
 	// The cross product is taken from the corner opposite the shortest side,
 	// which keeps the precision on a skinny triangle
@@ -402,7 +397,7 @@ namespace unify
 		const auto area = unify::polygonAreaVector(polygon);
 
         if (unify::dot(area, area) <= epsilon2 * epsilon2)
-			return unify::fastApproxNormalPolygon(polygon);
+            return unify::fastApproxNormalPolygon(polygon, area);
 
 		return unify::normalize(area);
 	}
