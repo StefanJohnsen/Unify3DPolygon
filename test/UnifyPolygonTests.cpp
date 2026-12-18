@@ -939,7 +939,25 @@ int main(int argc, char* argv[])
             {
                 throw runtime_error("Incorrect turn outside tolerance on edge of length " + to_string(length));
             }
+
+            if (unify::turn(a, u, normal, inside, 0.f) != TurnDirection::Left ||
+                unify::turn(b, reverse, normal, inside, 0.f) != TurnDirection::Right ||
+                unify::turn(a, u, normal, b, 0.f) != TurnDirection::NoTurn)
+            {
+                throw runtime_error("Incorrect turn with zero tolerance on edge of length " + to_string(length));
+            }
+
+            if (unify::turn(a, u, normal, inside, 0.25f * unify::epsilon) != TurnDirection::Left ||
+                unify::turn(a, u, normal, outside, 4.f * unify::epsilon) != TurnDirection::NoTurn)
+            {
+                throw runtime_error("Incorrect custom turn tolerance on edge of length " + to_string(length));
+            }
         }
+
+        // Squaring this offset would round it to zero.
+        const Vector offset{0, 1e-200, 0};
+        if (unify::turn(Vector{}, Vector{1, 0, 0}, Vector{0, 0, 1}, offset, 0.f) != TurnDirection::Left)
+            throw runtime_error("Zero tolerance lost the sign of a small double precision offset");
     });
 
     test("Convex and reflex sectors with short and long edges", []

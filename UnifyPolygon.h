@@ -257,15 +257,22 @@ namespace unify
 	};
 
     template <typename T = Point>
-    TurnDirection turn(const T& p, const T& u, const T& n, const T& q)
+    TurnDirection turn(const T& p, const T& u, const T& n, const T& q, float tolerance = epsilon)
     {
         const auto v = unify::subtract(q, p);
-        const auto dot = unify::dot(unify::cross(v, u), n);
+        const auto side = unify::dot(unify::cross(v, u), n);
 
-        if (dot * dot <= epsilon2 * unify::dot(u, u))
+        if (side == 0.0)
             return TurnDirection::NoTurn;
 
-        return dot > 0.0 ? TurnDirection::Right : TurnDirection::Left;
+        if (tolerance > 0.f)
+        {
+            const auto limit2 = tolerance * tolerance * unify::dot(u, u);
+            if (side * side <= limit2)
+                return TurnDirection::NoTurn;
+        }
+
+        return side > 0.0 ? TurnDirection::Right : TurnDirection::Left;
     }
 
 	template <typename T = Point>
