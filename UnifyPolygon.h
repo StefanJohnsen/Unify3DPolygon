@@ -4,13 +4,16 @@
 
   C++ Template Class for unifying a 3D polygon with holes
 
-  Copyright (c) 2025 FalconCoding
+  Copyright (c) 2026 FalconCoding
 
   Author: Stefan Falk Johnsen
   Email: stefan.johnsen@outlook.com
 
   This software is released under the MIT License.
  */
+
+#ifndef UNIFY_POLYGON
+#define UNIFY_POLYGON
 
 #include <vector>
 #include <unordered_map>
@@ -25,7 +28,6 @@
 #include <iterator>
 #include <utility>
 
-// Use the same tolerance in every translation unit.
 #ifndef UNIFY_EPSILON
 #define UNIFY_EPSILON 1e-6f
 #endif
@@ -1932,3 +1934,5 @@ namespace unify
 		return unified;
 	}
 }
+
+#endif // UNIFY_POLYGON
