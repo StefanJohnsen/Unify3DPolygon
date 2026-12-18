@@ -7,6 +7,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -36,6 +37,7 @@ using std::to_string;
 using std::vector;
 using unify::Point;
 using unify::TurnDirection;
+using unify::Vector;
 using Polygon = vector<Point>;
 using Holes = vector<Polygon>;
 
@@ -740,6 +742,74 @@ int main(int argc, char* argv[])
             }
             throw runtime_error("Expected division by zero to throw");
         }
+    });
+
+    test("Length and distance preserve coordinate precision", []
+    {
+        static_assert(std::same_as<decltype(unify::magnitude(Point{})), float>);
+        static_assert(std::same_as<decltype(unify::magnitude2(Point{})), float>);
+        static_assert(std::same_as<decltype(unify::distance(Point{}, Point{})), float>);
+        static_assert(std::same_as<decltype(unify::distance2(Point{}, Point{})), float>);
+
+        const Vector p{4096, 1, 0}, origin{};
+        // The squared length is the first positive integer that float cannot represent exactly.
+        constexpr double squared = 16777217;
+        if (unify::magnitude2(p) != squared || unify::distance2(p, origin) != squared)
+            throw runtime_error("Squared length or distance rounded to float");
+        if (unify::magnitude(p) != std::sqrt(squared) || unify::distance(p, origin) != std::sqrt(squared))
+            throw runtime_error("Length or distance rounded to float");
+    });
+
+    test("Closest vertex with nearly equal squared distances", []
+    {
+        const Vector normal{0, 0, 1};
+        const vector<Vector> left{{0, 0, 0}, {-1, 0, 0}, {-1, -1, 0}, {0, -1, 0}};
+        const vector<Vector> right{{4096, 1, 0}, {4096, 0, 0}, {4097, 0, 0}, {4097, 1, 0}};
+        if (unify::getClosestVertex(right, left.front(), normal) != 1)
+            throw runtime_error("Expected the vertex at distance 4096");
+
+        const auto [i, j] = unify::getClosestVertex(right, left, normal);
+        if (i != 1 || j != 0)
+            throw runtime_error("Expected the shortest connection between the rectangles");
+    });
+
+    test("Shortest bridge when both squared lengths round to the same float", []
+    {
+        const vector<Vector> plate{{0, 0, 0}, {8193, 0, 0}, {8193, 20000, 0}, {0, 20000, 0}};
+        constexpr double right = 4097.0 + 1.0 / 16384;
+        const vector<Vector> opening{{4096, 1, 0}, {4096, 3, 0}, {right, 3, 0}, {right, 1, 0}};
+        const auto polygon = unify::unify(plate, {opening});
+        if (polygon.size() != 10 || !unify::equal(polygon[1], plate[1]) || !unify::equal(polygon[2], opening[3]))
+            throw runtime_error("Expected the shorter bridge from the bottom right corner");
+    });
+
+    test("Polygon area beyond the float range", []
+    {
+        constexpr double side = 1e20;
+        const vector<Vector> square{{0, 0, 0}, {side, 0, 0}, {side, side, 0}, {0, side, 0}};
+        const auto area = unify::polygonAreaVector(square);
+        if (area.z != -2 * side * side || !unify::equal(unify::normalPolygon(square), Vector{0, 0, -1}))
+            throw runtime_error("Expected a finite area vector and negative Z normal");
+    });
+
+    test("Area and fallback normal without a default constructor", []
+    {
+        struct Position
+        {
+            Position(double x, double y, double z) : x(x), y(y), z(z)
+            {
+            }
+
+            double x, y, z;
+        };
+
+        vector<Position> polygon{{0, 0, 0}, {0, 1, 0}};
+        if (!unify::zero(unify::polygonAreaVector(polygon), 0.f))
+            throw runtime_error("Expected zero area for two points");
+
+        polygon.emplace_back(0, 1, 1);
+        if (!unify::equal(unify::fastApproxNormalPolygon(polygon), Position{-1, 0, 0}))
+            throw runtime_error("Expected the fallback normal along negative X");
     });
 
     test("Normalize zero and short vectors", []

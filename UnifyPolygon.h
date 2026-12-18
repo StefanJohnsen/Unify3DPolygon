@@ -15,6 +15,10 @@
 #ifndef UNIFY_POLYGON
 #define UNIFY_POLYGON
 
+#if __cplusplus < 202002L && (!defined(_MSVC_LANG) || _MSVC_LANG < 202002L)
+#error "UnifyPolygon.h requires C++20 or later."
+#endif
+
 #include <vector>
 #include <unordered_map>
 #include <algorithm>
@@ -143,9 +147,9 @@ namespace unify
 	template <typename T = Point>
 	bool zero(const T& p, const float& tolerance)
 	{
-		if (!unify::equal(p.x, 0.0f, tolerance)) return false;
-		if (!unify::equal(p.y, 0.0f, tolerance)) return false;
-		if (!unify::equal(p.z, 0.0f, tolerance)) return false;
+		if (!unify::equal(p.x, {}, tolerance)) return false;
+		if (!unify::equal(p.y, {}, tolerance)) return false;
+		if (!unify::equal(p.z, {}, tolerance)) return false;
 
 		return true;
 	}
@@ -177,29 +181,29 @@ namespace unify
 		return { v.x / factor, v.y / factor, v.z / factor };
 	}
 
-	template <typename T = Point>
-	float magnitude(const T& u)
-	{
-		return unify::magnitude(u.x, u.y, u.z);
-	}
+    template <typename T = Point>
+    auto magnitude(const T& u)
+    {
+        return unify::magnitude(u.x, u.y, u.z);
+    }
 
-	template <typename T = Point>
-	float magnitude2(const T& u)
-	{
-		return unify::magnitude2(u.x, u.y, u.z);
-	}
+    template <typename T = Point>
+    auto magnitude2(const T& u)
+    {
+        return unify::magnitude2(u.x, u.y, u.z);
+    }
 
-	template <typename T = Point>
-	float distance(const T& p, const T& q)
-	{
-		return unify::magnitude(unify::subtract(p, q));
-	}
+    template <typename T = Point>
+    auto distance(const T& p, const T& q)
+    {
+        return unify::magnitude(unify::subtract(p, q));
+    }
 
-	template <typename T = Point>
-	float distance2(const T& p, const T& q)
-	{
-		return unify::magnitude2(unify::subtract(p, q));
-	}
+    template <typename T = Point>
+    auto distance2(const T& p, const T& q)
+    {
+        return unify::magnitude2(unify::subtract(p, q));
+    }
 
     template <typename T = Point>
     T normalize(const T& p)
@@ -301,7 +305,7 @@ namespace unify
 
     // Use the first triangle with enough area to define a normal.
     template <typename T = Point>
-    T fastApproxNormalPolygon(const std::vector<T>& polygon, const T& area = {})
+    T fastApproxNormalPolygon(const std::vector<T>& polygon, const T& area = {0.f, 0.f, 0.f})
     {
         const auto n = polygon.size();
 
@@ -366,8 +370,8 @@ namespace unify
 	{
 		const auto n = unify::sizePolygon(polygon);
 
-		if (n < 3)
-			return {};
+        if (n < 3)
+            return {0.f, 0.f, 0.f};
 
 		double ax(0.0), ay(0.0), az(0.0);
 
@@ -381,7 +385,8 @@ namespace unify
 			az += (static_cast<double>(next.x) - item.x) * (static_cast<double>(next.y) + item.y);
 		}
 
-		const T area = {static_cast<float>(ax), static_cast<float>(ay), static_cast<float>(az)};
+        const T area = {static_cast<decltype(T::x)>(ax), static_cast<decltype(T::y)>(ay),
+                        static_cast<decltype(T::z)>(az)};
 
 		if (n == 3)
 		{
@@ -404,19 +409,19 @@ namespace unify
 		return unify::normalize(area);
 	}
 
-	// A vector at right angles to the normal
-	template <typename T = Point>
-	T orthogonal(const T& normal)
-	{
-		const T x = {1.f, 0.f, 0.f};
-		const T y = {0.f, 1.f, 0.f};
+    // A vector at right angles to the normal
+    template <typename T = Point>
+    T orthogonal(const T& normal)
+    {
+        const T x = {1.f, 0.f, 0.f};
+        const T y = {0.f, 1.f, 0.f};
 
         if (normal.x == 0.f && normal.y == 0.f)
-			return x;
+            return x;
 
-		return std::abs(normal.x) < std::abs(normal.y) ? unify::cross(normal, x) : unify::cross(normal, y);
-	}
-	
+        return std::abs(normal.x) < std::abs(normal.y) ? unify::cross(normal, x) : unify::cross(normal, y);
+    }
+
     // Our Newell sum points along the supplied normal for clockwise winding.
     template <typename T = Point>
     bool clockwiseOriented(const std::vector<T>& polygon, const T& normal)
@@ -449,6 +454,7 @@ namespace unify
         return insideU && insideV;
     }
 
+    // Convert before subtraction to preserve small offsets along long edges.
     struct Vector
     {
         Vector() : x(0.0), y(0.0), z(0.0) {}
@@ -462,7 +468,7 @@ namespace unify
             return unify::subtract(*this, other);
         }
 
-		double x, y, z;
+        double x, y, z;
     };
 
     inline bool separated(double a, double b, double c, double d)
@@ -674,7 +680,7 @@ namespace unify
 		if (n < 2)
 			return invalidIndex;
 
-		auto nearestDistance2 = (std::numeric_limits<float>::max)();
+        auto nearestDistance2 = (std::numeric_limits<decltype(P::x)>::max)();
 		auto nearestVertex = invalidIndex;
 
 		for (size_t i = 0; i < n; ++i)
@@ -703,7 +709,7 @@ namespace unify
 		if (polygonA.empty() || polygonB.empty())
 			return {};
 
-		auto nearestDistance2 = (std::numeric_limits<float>::max)();
+        auto nearestDistance2 = (std::numeric_limits<decltype(P::x)>::max)();
 
 		auto nearestVertex = std::pair(invalidIndex, invalidIndex);
 
@@ -864,7 +870,7 @@ namespace unify
 
 	struct NeighborLink
 	{
-		float distance;
+        double distance;
 		size_t prev;
 		size_t next;
 	};
@@ -1134,7 +1140,7 @@ namespace unify
             const auto& p = points[pointIndex];
 
             auto nearest = invalidIndex;
-            auto nearestDistance2 = 0.f;
+            auto nearestDistance2 = 0.0;
 
             for (size_t i = 0; i < centers.size(); ++i)
             {
@@ -1157,7 +1163,7 @@ namespace unify
         // Build the list once, when the hole joins a chain and is excluded as a target.
         void computeCenterNeighbors(const size_t index)
         {
-            std::vector<std::pair<float, size_t>> sorted;
+            std::vector<std::pair<decltype(P::x), size_t>> sorted;
             sorted.reserve(centerNeighbors.size());
 
             const P& center = centers[index];
