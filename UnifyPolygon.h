@@ -15,10 +15,6 @@
 #ifndef UNIFY_POLYGON
 #define UNIFY_POLYGON
 
-#if __cplusplus < 202002L && (!defined(_MSVC_LANG) || _MSVC_LANG < 202002L)
-#error "UnifyPolygon.h requires C++20 or later."
-#endif
-
 #include <vector>
 #include <unordered_map>
 #include <algorithm>
