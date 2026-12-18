@@ -755,7 +755,7 @@ int main(int argc, char* argv[])
 
     test("Normalize preserves double precision", []
     {
-        const auto direction = unify::normalize(unify::detail::Vector{0, 3, 4});
+        const auto direction = unify::normalize(unify::Vector{0, 3, 4});
         if (direction.x != 0 || !std::isfinite(direction.y) || !std::isfinite(direction.z) ||
             std::abs(direction.y - 0.6) > 1e-15 || std::abs(direction.z - 0.8) > 1e-15)
         {

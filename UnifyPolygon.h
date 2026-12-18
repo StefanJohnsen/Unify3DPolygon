@@ -92,12 +92,12 @@ namespace unify
 
 	inline double magnitude(const double& x, const double& y, const double& z)
 	{
-		return sqrt(x * x + y * y + z * z);
+		return std::sqrt(x * x + y * y + z * z);
 	}
 
 	inline float magnitude(const float& x, const float& y, const float& z)
 	{
-		return sqrt(x * x + y * y + z * z);
+		return std::sqrt(x * x + y * y + z * z);
 	}
 
 	inline double magnitude2(const double& x, const double& y, const double& z)
@@ -404,6 +404,19 @@ namespace unify
 		return unify::normalize(area);
 	}
 
+	// A vector at right angles to the normal
+	template <typename T = Point>
+	T orthogonal(const T& normal)
+	{
+		const T x = {1.f, 0.f, 0.f};
+		const T y = {0.f, 1.f, 0.f};
+
+        if (normal.x == 0.f && normal.y == 0.f)
+			return x;
+
+		return std::abs(normal.x) < std::abs(normal.y) ? unify::cross(normal, x) : unify::cross(normal, y);
+	}
+	
     // Our Newell sum points along the supplied normal for clockwise winding.
     template <typename T = Point>
     bool clockwiseOriented(const std::vector<T>& polygon, const T& normal)
@@ -436,39 +449,27 @@ namespace unify
         return insideU && insideV;
     }
 
-	// A vector at right angles to the normal
-	template <typename T = Point>
-	T orthogonal(const T& normal)
-	{
-		const T x = {1.f, 0.f, 0.f};
-		const T y = {0.f, 1.f, 0.f};
-
-        if (normal.x == 0.f && normal.y == 0.f)
-			return x;
-
-		return std::abs(normal.x) < std::abs(normal.y) ? unify::cross(normal, x) : unify::cross(normal, y);
-	}
-
-    namespace detail
+    struct Vector
     {
-        struct Vector
-        {
-            double x, y, z;
-        };
+        Vector() : x(0.0), y(0.0), z(0.0) {}
+        Vector(double x, double y, double z) : x(x), y(y), z(z) {}
 
-        // Convert before subtraction to keep small offsets at the ends of long segments.
         template <typename T>
-        Vector asDouble(const T& p)
+        explicit Vector(const T& p) : x(p.x), y(p.y), z(p.z) {}
+
+        Vector operator-(const Vector& other) const
         {
-            return {p.x, p.y, p.z};
+            return unify::subtract(*this, other);
         }
 
-        inline bool separated(double a, double b, double c, double d)
-        {
-            // Each segment may extend by epsilon at its endpoint.
-            return (std::min)(a, b) - (std::max)(c, d) > 2.0 * epsilon ||
-                   (std::min)(c, d) - (std::max)(a, b) > 2.0 * epsilon;
-        }
+		double x, y, z;
+    };
+
+    inline bool separated(double a, double b, double c, double d)
+    {
+        // Each segment may extend by epsilon at its endpoint.
+        return (std::min)(a, b) - (std::max)(c, d) > 2.0 * epsilon ||
+               (std::min)(c, d) - (std::max)(a, b) > 2.0 * epsilon;
     }
 
     // Parameters of the closest points on two non-parallel lines.
@@ -477,8 +478,8 @@ namespace unify
     {
         t1 = t2 = 0.0;
 
-        const auto u = detail::asDouble(v1);
-        const auto v = detail::asDouble(v2);
+        const Vector u(v1);
+        const Vector v(v2);
         const auto uu = unify::dot(u, u);
         const auto vv = unify::dot(v, v);
         if (uu <= epsilon2 || vv <= epsilon2)
@@ -490,7 +491,7 @@ namespace unify
         if (denom <= epsilon2 * uu * vv)
             return false;
 
-        const auto offset = unify::subtract(detail::asDouble(p2), detail::asDouble(p1));
+        const auto offset = Vector(p2) - Vector(p1);
         t1 = unify::dot(unify::cross(offset, v), n) / denom;
         t2 = unify::dot(unify::cross(offset, u), n) / denom;
         return true;
@@ -499,23 +500,23 @@ namespace unify
     template <typename T = Point>
     bool lineIntersectLine(const T& l1, const T& l2, const T& s1, const T& s2, const T& normal)
     {
-        if (detail::separated(l1.x, l2.x, s1.x, s2.x) || detail::separated(l1.y, l2.y, s1.y, s2.y) ||
-            detail::separated(l1.z, l2.z, s1.z, s2.z))
+        if (unify::separated(l1.x, l2.x, s1.x, s2.x) || unify::separated(l1.y, l2.y, s1.y, s2.y) ||
+            unify::separated(l1.z, l2.z, s1.z, s2.z))
         {
             return false;
         }
 
-        const auto a = detail::asDouble(l1);
-        const auto b = detail::asDouble(s1);
-        const auto v1 = unify::subtract(detail::asDouble(l2), a);
-        const auto v2 = unify::subtract(detail::asDouble(s2), b);
+        const Vector a(l1);
+        const Vector b(s1);
+        const auto v1 = Vector(l2) - a;
+        const auto v2 = Vector(s2) - b;
 
         double t1 = 0.0, t2 = 0.0;
 
         if (!unify::intersect(a, v1, b, v2, t1, t2))
             return false;
 
-        const auto onSegment = [](const double t, const detail::Vector& v)
+        const auto onSegment = [](const double t, const Vector& v)
         {
             if (t >= 0.0 && t <= 1.0)
                 return true;
@@ -528,7 +529,7 @@ namespace unify
         if (!onSegment(t1, v1) || !onSegment(t2, v2))
             return false;
 
-        const auto offset = unify::subtract(b, a);
+        const auto offset = b - a;
         const auto dx = v1.x * t1 - v2.x * t2 - offset.x;
         const auto dy = v1.y * t1 - v2.y * t2 - offset.y;
         const auto dz = v1.z * t1 - v2.z * t2 - offset.z;
@@ -553,15 +554,15 @@ namespace unify
     template <typename T = Point>
     bool pointOnLine(const T& p, const T& l1, const T& l2)
     {
-        if (detail::separated(l1.x, l2.x, p.x, p.x) || detail::separated(l1.y, l2.y, p.y, p.y) ||
-            detail::separated(l1.z, l2.z, p.z, p.z))
+        if (unify::separated(l1.x, l2.x, p.x, p.x) || unify::separated(l1.y, l2.y, p.y, p.y) ||
+            unify::separated(l1.z, l2.z, p.z, p.z))
         {
             return false;
         }
 
-        const auto a = detail::asDouble(l1);
-        const auto u = unify::subtract(detail::asDouble(l2), a);
-        const auto v = unify::subtract(detail::asDouble(p), a);
+        const Vector a(l1);
+        const auto u = Vector(l2) - a;
+        const auto v = Vector(p) - a;
         const auto t = unify::dot(v, u);
 
         // The first endpoint is also the closest point on a zero-length segment.
@@ -571,7 +572,7 @@ namespace unify
         const auto length2 = unify::dot(u, u);
         if (t >= length2)
         {
-            const auto end = unify::subtract(detail::asDouble(p), detail::asDouble(l2));
+            const auto end = Vector(p) - Vector(l2);
             return unify::dot(end, end) <= epsilon2;
         }
 
@@ -635,15 +636,15 @@ namespace unify
 		}
 
         // Accumulate offsets to preserve small details far from the origin.
-        const auto origin = detail::asDouble(polygon[0]);
-        const auto direction = detail::asDouble(normal);
-        auto u = unify::subtract(detail::asDouble(polygon[1]), origin);
+        const Vector origin(polygon[0]);
+        const Vector direction(normal);
+        auto u = Vector(polygon[1]) - origin;
         auto twiceArea = 0.0;
-        detail::Vector weightedSum{};
+        Vector weightedSum{};
 
         for (size_t i = 2; i < n; ++i)
         {
-            const auto v = unify::subtract(detail::asDouble(polygon[i]), origin);
+            const auto v = Vector(polygon[i]) - origin;
             const auto weight = unify::dot(unify::cross(u, v), direction);
 
             weightedSum.x += (u.x + v.x) * weight;
