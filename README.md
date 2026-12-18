@@ -40,7 +40,7 @@ int main()
 	exterior.emplace_back(10.0f, 10.0f, 0.0f);
 	exterior.emplace_back(0.0f, 10.0f, 0.0f);
 
-	// A hole, running the opposite way of the exterior
+	// The interior polygon
 	std::vector<unify::Point> hole;
 
 	hole.emplace_back(4.0f, 4.0f, 0.0f);
@@ -144,8 +144,16 @@ Both headers are given the same point type, here `triangulate::Point`. A point t
 
 ## Tests
 
-See the [test guide](test/README.md) for build commands, illustrated examples and results.
-The tests need only a C++20 compiler and the standard library.
+Select a close-up to see the full triangulation in the [test guide](test/README.md).
+
+<p align="center">
+  <a href="test/README.md#the-plate-at-four-scales"><img src="pictures/test-plate.png" width="23%" alt="Triangles around the plate's circular and slotted holes" title="Plate · 525 triangles"></a>
+  <a href="test/README.md#labyrinth-seal"><img src="pictures/test-seal.png" width="23%" alt="Triangles around the central square of the labyrinth seal" title="Labyrinth seal · 680 triangles"></a>
+  <a href="test/README.md#tube-sheets"><img src="pictures/test-tube-sheet.png" width="23%" alt="Triangles between the bores of the tilted tube sheet" title="Tilted tube sheet · 3,586 triangles"></a>
+  <a href="test/README.md#from-bridges-to-triangles"><img src="pictures/test-gear.png" width="23%" alt="Triangles between the gear's seven-pointed stars" title="Gear · 4,288 triangles"></a>
+</p>
+
+The [default tests](test/README.md#run-the-tests) need only a C++20 compiler and the standard library. [View results](test/README.md#results).
 
 ## References
 The following sources have been utilized in the development of this solution.
