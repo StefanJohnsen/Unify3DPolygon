@@ -1,5 +1,5 @@
 // Build and run from the test directory.
-// cl /std:c++20 /EHsc /O2 UnifyPolygonTests.cpp
+// cl /std:c++17 /EHsc /O2 UnifyPolygonTests.cpp
 // Add /I..\.. to include the triangulation test when Triangulate3DPolygon is a sibling repository.
 // UnifyPolygonTests --obj <file or directory> ... runs local contour cases separately.
 
@@ -7,7 +7,6 @@
 #include <array>
 #include <chrono>
 #include <cmath>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -15,11 +14,11 @@
 #include <fstream>
 #include <iostream>
 #include <istream>
-#include <numbers>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -40,6 +39,8 @@ using unify::TurnDirection;
 using unify::Vector;
 using Polygon = vector<Point>;
 using Holes = vector<Polygon>;
+
+static constexpr double pi = 3.14159265358979323846;
 
 // External 3D contours are projected into their own plane before these checks.
 template <typename P>
@@ -119,7 +120,7 @@ static void checkPolygon(const Polygon& polygon, size_t expectedSize, double exp
     }
 
     // Taking a bridge in the wrong sector can add a full turn without changing the area.
-    const double turns = angle / (2 * std::numbers::pi);
+    const double turns = angle / (2 * pi);
     if (std::abs(turns - std::copysign(1.0, area)) > 1e-6)
         throw runtime_error("Wrong winding at a shared vertex, total turns " + to_string(turns));
 }
@@ -173,7 +174,7 @@ static void checkContours(const Polygon& exterior, const Holes& holes)
 
     for (const auto& [a, b] : edges)
     {
-        if (a == b || !edges.contains({b, a}))
+        if (a == b || edges.count({b, a}) == 0)
             throw runtime_error("Invalid return edge for bridge");
     }
 }
@@ -457,7 +458,7 @@ static Polygon gear(float x, float y, float root, float tip, size_t teeth)
     polygon.reserve(2 * teeth);
     for (size_t i = 0; i < 2 * teeth; ++i)
     {
-        const double angle = std::numbers::pi * static_cast<double>(i) / static_cast<double>(teeth);
+        const double angle = pi * static_cast<double>(i) / static_cast<double>(teeth);
         const float radius = i % 2 == 0 ? root : tip;
         polygon.emplace_back(x + radius * static_cast<float>(std::cos(angle)),
                              y + radius * static_cast<float>(std::sin(angle)), 0.f);
@@ -477,7 +478,7 @@ static void checkGear()
         const float radius = 84 + 20 * static_cast<float>(ring);
         for (size_t i = 0; i < count; ++i)
         {
-            const double angle = 2 * std::numbers::pi * (static_cast<double>(i) + 0.5) / static_cast<double>(count);
+            const double angle = 2 * pi * (static_cast<double>(i) + 0.5) / static_cast<double>(count);
             const float x = radius * static_cast<float>(std::cos(angle));
             const float y = radius * static_cast<float>(std::sin(angle));
             holes.push_back(gear(x, y, 3, 8, 7));
@@ -746,10 +747,10 @@ int main(int argc, char* argv[])
 
     test("Length and distance preserve coordinate precision", []
     {
-        static_assert(std::same_as<decltype(unify::magnitude(Point{})), float>);
-        static_assert(std::same_as<decltype(unify::magnitude2(Point{})), float>);
-        static_assert(std::same_as<decltype(unify::distance(Point{}, Point{})), float>);
-        static_assert(std::same_as<decltype(unify::distance2(Point{}, Point{})), float>);
+        static_assert(std::is_same_v<decltype(unify::magnitude(Point{})), float>);
+        static_assert(std::is_same_v<decltype(unify::magnitude2(Point{})), float>);
+        static_assert(std::is_same_v<decltype(unify::distance(Point{}, Point{})), float>);
+        static_assert(std::is_same_v<decltype(unify::distance2(Point{}, Point{})), float>);
 
         const Vector p{4096, 1, 0}, origin{};
         // The squared length is the first positive integer that float cannot represent exactly.

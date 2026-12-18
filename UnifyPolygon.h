@@ -19,7 +19,6 @@
 #include <unordered_map>
 #include <algorithm>
 #include <numeric>
-#include <ranges>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -1041,11 +1040,11 @@ namespace unify
 
 		static void removeEmptyPolygons(std::vector<std::vector<P>>& polygons)
 		{
-			std::erase_if(polygons,
-			              [](const auto& poly)
-			              {
-							  return poly.empty();
-						  });
+            const auto end = std::remove_if(polygons.begin(), polygons.end(), [](const auto& polygon)
+            {
+                return polygon.empty();
+            });
+            polygons.erase(end, polygons.end());
 		}
 
 		// A ray from a point inside a polygon crosses the polygon an odd number of times.
@@ -1172,13 +1171,13 @@ namespace unify
                 sorted.emplace_back(unify::distance2(center, neighbor), i);
             }
 
-            std::ranges::sort(sorted);
+            std::sort(sorted.begin(), sorted.end());
 
             // Store the nearest neighbor last so it can be removed with pop_back().
             auto& list = centerNeighbors[index];
             list.reserve(sorted.size());
-            for (const auto& entry : sorted | std::views::reverse)
-                list.push_back(entry.second);
+            for (auto it = sorted.rbegin(); it != sorted.rend(); ++it)
+                list.push_back(it->second);
         }
 
         // Test visibility only when a candidate is needed. Its hole may already be connected.
@@ -1225,9 +1224,10 @@ namespace unify
                 return true;
             }
 
-            for (const auto centerIndex : list[index] | std::views::reverse)
+            const auto& neighbors = list[index];
+            for (auto it = neighbors.rbegin(); it != neighbors.rend(); ++it)
             {
-                if (isVisibleNeighbor(index, centerIndex))
+                if (isVisibleNeighbor(index, *it))
                     return false;
             }
 
@@ -1563,9 +1563,10 @@ namespace unify
 				const auto distance = unify::distance2(polygons[prevCenterIndex][prevVertexIndex],
 				                                       polygons[nextCenterIndex][nextVertexIndex]);
 
-				if (nearestNeighbors.contains(nextCenterIndex))
-				{
-					auto& neighbor = nearestNeighbors[nextCenterIndex];
+                const auto it = nearestNeighbors.find(nextCenterIndex);
+                if (it != nearestNeighbors.end())
+                {
+                    auto& neighbor = it->second;
 
 					auto& [_, link] = neighbor;
 
@@ -1657,7 +1658,7 @@ namespace unify
 
 			const auto pos = static_cast<iteratorPosition>(center.prev);
 
-			std::ranges::rotate(polygon, polygon.begin() + pos);
+            std::rotate(polygon.begin(), polygon.begin() + pos, polygon.end());
 
 			if (center.next != invalidIndex)
 				center.next = (center.next + size - center.prev) % size;

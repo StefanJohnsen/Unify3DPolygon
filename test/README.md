@@ -1,6 +1,6 @@
 # Unify 3D polygon tests
 
-**All 53 bundled tests passed** on Windows with MSVC, including the optional triangulation and stress tests. [Run the tests](#run-the-tests) · [Results](#results) · [Triangulated gear](#from-bridges-to-triangles)
+**All 58 bundled tests passed** on Windows with MSVC in C++17 mode, including the optional triangulation and stress tests. [Run the tests](#run-the-tests) · [Results](#results) · [Triangulated gear](#from-bridges-to-triangles)
 
 ## A gear with 241 holes
 
@@ -27,13 +27,13 @@ The polygon checks cover vertex count, signed area, crossing edges, vertices ins
 
 ## Run the tests
 
-The default suite needs a C++20 compiler and the standard library. Start in the [repository root](../README.md).
+The default suite needs a C++17 compiler and the standard library. Start in the [repository root](../README.md).
 
 **Windows · Visual Studio Developer PowerShell**
 
 ```powershell
 Set-Location test
-cl /std:c++20 /EHsc /O2 UnifyPolygonTests.cpp
+cl /std:c++17 /EHsc /O2 UnifyPolygonTests.cpp
 .\UnifyPolygonTests.exe
 ```
 
@@ -41,7 +41,7 @@ cl /std:c++20 /EHsc /O2 UnifyPolygonTests.cpp
 
 ```sh
 cd test
-c++ -std=c++20 -O2 UnifyPolygonTests.cpp -o UnifyPolygonTests
+c++ -std=c++17 -O2 UnifyPolygonTests.cpp -o UnifyPolygonTests
 ./UnifyPolygonTests
 ```
 
@@ -51,8 +51,8 @@ To include **triangulation**, place [Triangulate3DPolygon](https://github.com/St
 
 | MSVC build | Default run | With `--stress` |
 | --- | ---: | ---: |
-| Standard library only | 51 passed | 52 passed |
-| With Triangulate3DPolygon | 52 passed | 53 passed |
+| Standard library only | 56 passed | 57 passed |
+| With Triangulate3DPolygon | 57 passed | 58 passed |
 
 The optional test triangulates the plate at its original scale and checks both the triangle count and the sum of the triangle areas. The colour illustrations below show additional triangulations made for this guide.
 

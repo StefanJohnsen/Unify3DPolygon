@@ -4,7 +4,7 @@
 A header-only file providing a template-based solution for unifying a three-dimensional non-complex polygon with its interior polygons (holes) into one single polygon. Every hole is connected through a bridge, which is useful before triangulation and other algorithms that expect a polygon without holes. This solution is self-contained and does not rely on external libraries, with the only dependency being the C++ standard library.
 
 ### Compatibility and Dependencies
-- C++ 20 Standard and above
+- C++17 or later
 - Standard Template Library (STL)
 
 ### Supported polygons
@@ -153,7 +153,7 @@ Select a close-up to see the full triangulation in the [test guide](test/README.
   <a href="test/README.md#from-bridges-to-triangles"><img src="pictures/test-gear.png" width="23%" alt="Triangles between the gear's seven-pointed stars" title="Gear · 4,288 triangles"></a>
 </p>
 
-The [default tests](test/README.md#run-the-tests) need only a C++20 compiler and the standard library. [View results](test/README.md#results).
+The [default tests](test/README.md#run-the-tests) need only a C++17 compiler and the standard library. [View results](test/README.md#results).
 
 ## References
 The following sources have been utilized in the development of this solution.
