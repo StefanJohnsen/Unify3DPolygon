@@ -28,176 +28,153 @@
 #include <utility>
 
 #ifndef UNIFY_EPSILON
-#define UNIFY_EPSILON 1e-6f
+#define UNIFY_EPSILON 1e-6
 #endif
 
 namespace unify
 {
-    static constexpr float epsilon = UNIFY_EPSILON;
-	static constexpr float epsilon2 = epsilon * epsilon;
+    static constexpr double epsilon = UNIFY_EPSILON;
+    static constexpr double epsilon2 = epsilon * epsilon;
 
 	static constexpr size_t invalidIndex = (std::numeric_limits<size_t>::max)();
 
 	using iteratorPosition = std::vector<uint32_t>::iterator::difference_type;
 
-	struct Point
-	{
-		Point() : x(0.0f), y(0.0f), z(0.0f) {}
-		Point(const float& x, const float& y, const float& z) : x(x), y(y), z(z) {}
-		float x;
-		float y;
-		float z;
-	};
+    struct Point
+    {
+        Point() = default;
 
-	inline bool equal(const double& a, const double& b, const float& eps)
-	{
-		return std::fabs(a - b) <= eps;
-	}
+        Point(double x, double y, double z) : x(x), y(y), z(z)
+        {
+        }
 
-	inline bool equal(const float& a, const float& b, const float& eps)
-	{
-		return std::fabs(a - b) <= eps;
-	}
+        double x = 0.0;
+        double y = 0.0;
+        double z = 0.0;
+    };
 
-	inline bool equal(const double& a, const double& b)
-	{
-		return unify::equal(a, b, epsilon);
-	}
+    inline bool equal(double a, double b, double eps)
+    {
+        return std::fabs(a - b) <= eps;
+    }
 
-	inline bool equal(const float& a, const float& b)
-	{
-		return unify::equal(a, b, epsilon);
-	}
+    inline bool equal(double a, double b)
+    {
+        return unify::equal(a, b, epsilon);
+    }
 
-	inline bool zero(const double& f)
-	{
-		return unify::equal(f, 0);
-	}
+    inline bool zero(double d)
+    {
+        return unify::equal(d, 0.0);
+    }
 
-	inline bool zero(const float& f)
-	{
-		return unify::equal(f, 0.f);
-	}
+    inline bool unit(double d)
+    {
+        return unify::equal(d, 1.0);
+    }
 
-	inline bool unit(const double& f)
-	{
-		return unify::equal(f, 1);
-	}
+    inline double magnitude(double x, double y, double z)
+    {
+        return std::sqrt(x * x + y * y + z * z);
+    }
 
-	inline bool unit(const float& f)
-	{
-		return unify::equal(f, 1.f);
-	}
+    inline double magnitude2(double x, double y, double z)
+    {
+        return x * x + y * y + z * z;
+    }
 
-	inline double magnitude(const double& x, const double& y, const double& z)
-	{
-		return std::sqrt(x * x + y * y + z * z);
-	}
+    template <typename T = Point, typename = decltype(T::x)>
+    bool equal(const T& p, const T& q, double eps)
+    {
+        if (!unify::equal(p.x, q.x, eps))
+            return false;
+        if (!unify::equal(p.y, q.y, eps))
+            return false;
+        return unify::equal(p.z, q.z, eps);
+    }
 
-	inline float magnitude(const float& x, const float& y, const float& z)
-	{
-		return std::sqrt(x * x + y * y + z * z);
-	}
-
-	inline double magnitude2(const double& x, const double& y, const double& z)
-	{
-		return x * x + y * y + z * z;
-	}
-
-	inline float magnitude2(const float& x, const float& y, const float& z)
-	{
-		return x * x + y * y + z * z;
-	}
-
-	template <typename T = Point>
-	bool equal(const T& p, const T& q, const float& eps)
-	{
-		if (!unify::equal(p.x, q.x, eps)) return false;
-		if (!unify::equal(p.y, q.y, eps)) return false;
-		if (!unify::equal(p.z, q.z, eps)) return false;
-
-		return true;
-	}
-
-	template <typename T = Point>
-	bool equal(const T& p, const T& q)
-	{
-		if (!unify::equal(p.x, q.x)) return false;
-		if (!unify::equal(p.y, q.y)) return false;
-		if (!unify::equal(p.z, q.z)) return false;
-
-		return true;
-	}
-
-	template <typename T = Point>
-	bool zero(const T& p)
-	{
-		if (!unify::zero(p.x)) return false;
-		if (!unify::zero(p.y)) return false;
-		if (!unify::zero(p.z)) return false;
-
-		return true;
-	}
-
-	template <typename T = Point>
-	bool zero(const T& p, const float& tolerance)
-	{
-		if (!unify::equal(p.x, {}, tolerance)) return false;
-		if (!unify::equal(p.y, {}, tolerance)) return false;
-		if (!unify::equal(p.z, {}, tolerance)) return false;
-
-		return true;
-	}
-
-	template <typename T>
-	T add(const T& p, const T& q)
-	{
-		return { p.x + q.x, p.y + q.y, p.z + q.z };
-	}
-
-	template <typename T>
-	T subtract(const T& p, const T& q)
-	{
-		return { p.x - q.x, p.y - q.y, p.z - q.z };
-	}
-
-	template <typename T>
-	T multiply(const T& v, float factor)
-	{
-		return { v.x * factor, v.y * factor, v.z * factor };
-	}
-
-	template <typename T>
-	T divide(const T& v, float factor)
-	{
-        if (factor == 0.f)
-			throw std::runtime_error("Division by zero is not allowed.");
-
-		return { v.x / factor, v.y / factor, v.z / factor };
-	}
+    template <typename T = Point, typename = decltype(T::x)>
+    bool equal(const T& p, const T& q)
+    {
+        return unify::equal(p, q, epsilon);
+    }
 
     template <typename T = Point>
-    auto magnitude(const T& u)
+    bool zero(const T& p, double tolerance)
+    {
+        if (!unify::equal(p.x, 0.0, tolerance))
+            return false;
+        if (!unify::equal(p.y, 0.0, tolerance))
+            return false;
+        return unify::equal(p.z, 0.0, tolerance);
+    }
+
+    template <typename T = Point, typename = decltype(T::x)>
+    bool zero(const T& p)
+    {
+        return unify::zero(p, epsilon);
+    }
+
+    template <typename T>
+    T add(const T& p, const T& q)
+    {
+        const double x = static_cast<double>(p.x) + q.x;
+        const double y = static_cast<double>(p.y) + q.y;
+        const double z = static_cast<double>(p.z) + q.z;
+        return {static_cast<decltype(p.x)>(x), static_cast<decltype(p.y)>(y), static_cast<decltype(p.z)>(z)};
+    }
+
+    template <typename T>
+    T subtract(const T& p, const T& q)
+    {
+        const double x = static_cast<double>(p.x) - q.x;
+        const double y = static_cast<double>(p.y) - q.y;
+        const double z = static_cast<double>(p.z) - q.z;
+        return {static_cast<decltype(p.x)>(x), static_cast<decltype(p.y)>(y), static_cast<decltype(p.z)>(z)};
+    }
+
+    template <typename T>
+    T multiply(const T& v, double factor)
+    {
+        return {static_cast<decltype(v.x)>(v.x * factor), static_cast<decltype(v.y)>(v.y * factor),
+                static_cast<decltype(v.z)>(v.z * factor)};
+    }
+
+    template <typename T>
+    T divide(const T& v, double factor)
+    {
+        if (factor == 0.0)
+            throw std::runtime_error("Division by zero is not allowed.");
+
+        return {static_cast<decltype(v.x)>(v.x / factor), static_cast<decltype(v.y)>(v.y / factor),
+                static_cast<decltype(v.z)>(v.z / factor)};
+    }
+
+    template <typename T = Point>
+    double magnitude(const T& u)
     {
         return unify::magnitude(u.x, u.y, u.z);
     }
 
     template <typename T = Point>
-    auto magnitude2(const T& u)
+    double magnitude2(const T& u)
     {
         return unify::magnitude2(u.x, u.y, u.z);
     }
 
     template <typename T = Point>
-    auto distance(const T& p, const T& q)
+    double distance2(const T& p, const T& q)
     {
-        return unify::magnitude(unify::subtract(p, q));
+        const double x = static_cast<double>(p.x) - q.x;
+        const double y = static_cast<double>(p.y) - q.y;
+        const double z = static_cast<double>(p.z) - q.z;
+        return unify::magnitude2(x, y, z);
     }
 
     template <typename T = Point>
-    auto distance2(const T& p, const T& q)
+    double distance(const T& p, const T& q)
     {
-        return unify::magnitude2(unify::subtract(p, q));
+        return std::sqrt(unify::distance2(p, q));
     }
 
     template <typename T = Point>
@@ -257,7 +234,7 @@ namespace unify
 	};
 
     template <typename T = Point>
-    TurnDirection turn(const T& p, const T& u, const T& n, const T& q, float tolerance = epsilon)
+    TurnDirection turn(const T& p, const T& u, const T& n, const T& q, double tolerance = epsilon)
     {
         const auto v = unify::subtract(q, p);
         const auto side = unify::dot(unify::cross(v, u), n);
@@ -265,7 +242,7 @@ namespace unify
         if (side == 0.0)
             return TurnDirection::NoTurn;
 
-        if (tolerance > 0.f)
+        if (tolerance > 0.0)
         {
             const auto limit2 = tolerance * tolerance * unify::dot(u, u);
             if (side * side <= limit2)
@@ -307,12 +284,12 @@ namespace unify
 
     // Use the first triangle with enough area to define a normal.
     template <typename T = Point>
-    T fastApproxNormalPolygon(const std::vector<T>& polygon, const T& area = {0.f, 0.f, 0.f})
+    T fastApproxNormalPolygon(const std::vector<T>& polygon, const T& area = {0.0, 0.0, 0.0})
     {
         const auto n = polygon.size();
 
         if (n < 3)
-            return {0.0f, 0.0f, 1.0f};
+            return {0.0, 0.0, 1.0};
 
         const T& p0 = polygon[0];
 
@@ -337,12 +314,12 @@ namespace unify
                 {
                     // A triangle in a concave polygon can have the opposite winding.
                     const auto direction = unify::normalize(normal);
-                    return unify::dot(direction, area) < 0.0 ? unify::multiply(direction, -1.f) : direction;
+                    return unify::dot(direction, area) < 0.0 ? unify::multiply(direction, -1.0) : direction;
                 }
             }
         }
 
-        return {0.0f, 0.0f, 1.0f};
+        return {0.0, 0.0, 1.0};
     }
 
 	// The cross product is taken from the corner opposite the shortest side,
@@ -373,7 +350,7 @@ namespace unify
 		const auto n = unify::sizePolygon(polygon);
 
         if (n < 3)
-            return {0.f, 0.f, 0.f};
+            return {0.0, 0.0, 0.0};
 
 		double ax(0.0), ay(0.0), az(0.0);
 
@@ -394,8 +371,8 @@ namespace unify
 		{
 			const auto temp = unify::triangleAreaVector(polygon[0], polygon[1], polygon[2]);
 
-			return unify::dot(temp, area) < 0.0 ? unify::multiply(temp, -1.f) : temp;
-		}
+            return unify::dot(temp, area) < 0.0 ? unify::multiply(temp, -1.0) : temp;
+        }
 
 		return area;
 	}
@@ -415,10 +392,10 @@ namespace unify
     template <typename T = Point>
     T orthogonal(const T& normal)
     {
-        const T x = {1.f, 0.f, 0.f};
-        const T y = {0.f, 1.f, 0.f};
+        const T x = {1.0, 0.0, 0.0};
+        const T y = {0.0, 1.0, 0.0};
 
-        if (normal.x == 0.f && normal.y == 0.f)
+        if (normal.x == 0.0 && normal.y == 0.0)
             return x;
 
         return std::abs(normal.x) < std::abs(normal.y) ? unify::cross(normal, x) : unify::cross(normal, y);
@@ -640,8 +617,8 @@ namespace unify
 			if (n == 1)
 				return polygon.front();
 
-			return unify::multiply(unify::add(polygon.front(), polygon.back()), 0.5f);
-		}
+            return unify::multiply(unify::add(polygon.front(), polygon.back()), 0.5);
+        }
 
         // Accumulate offsets to preserve small details far from the origin.
         const Vector origin(polygon[0]);
@@ -921,7 +898,7 @@ namespace unify
 
 			// The sector tests need the normal in the direction that normalPolygon gives the exterior polygon
 			if (unify::dot(unify::polygonAreaVector(exteriorPolygon), normal) < 0.0)
-                normal = unify::multiply(normal, -1.f);
+                normal = unify::multiply(normal, -1.0);
 
             processPolygons(exteriorPolygon, interiorPolygon, checkWindings);
 		}
@@ -1016,7 +993,7 @@ namespace unify
 
         void orientHoles()
         {
-            const auto holeNormal = unify::multiply(normal, -1.f);
+            const auto holeNormal = unify::multiply(normal, -1.0);
 
             for (auto& polygon : polygons)
                 unify::makeClockwiseOrientation(polygon, holeNormal);
