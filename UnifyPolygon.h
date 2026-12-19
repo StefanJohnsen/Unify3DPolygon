@@ -73,14 +73,19 @@ namespace unify
         return unify::equal(d, 1.0);
     }
 
-    inline double magnitude(double x, double y, double z)
-    {
-        return std::sqrt(x * x + y * y + z * z);
-    }
-
     inline double magnitude2(double x, double y, double z)
     {
         return x * x + y * y + z * z;
+    }
+
+    inline double magnitude(double x, double y, double z)
+    {
+        const double squared = unify::magnitude2(x, y, z);
+
+        if (std::isnormal(squared))
+            return std::sqrt(squared);
+
+        return std::hypot(x, y, z);
     }
 
     template <typename T = Point, typename = decltype(T::x)>
@@ -181,22 +186,38 @@ namespace unify
     template <typename T = Point>
     double distance(const T& p, const T& q)
     {
-        return std::sqrt(unify::distance2(p, q));
+        const double x = static_cast<double>(p.x) - q.x;
+        const double y = static_cast<double>(p.y) - q.y;
+        const double z = static_cast<double>(p.z) - q.z;
+
+        return unify::magnitude(x, y, z);
     }
 
     template <typename T = Point>
     T normalize(const T& p)
     {
-        const double x = p.x;
-        const double y = p.y;
-        const double z = p.z;
+        double x = p.x;
+        double y = p.y;
+        double z = p.z;
 
-        const auto length = unify::magnitude(x, y, z);
+        double squared = unify::magnitude2(x, y, z);
 
-        if (length == 0.0)
-            return p;
+        // The direction can be represented even when the length overflows or rounds to a subnormal.
+        if (!std::isnormal(squared))
+        {
+            const double scale = (std::max)({std::abs(x), std::abs(y), std::abs(z)});
 
-        const auto invLength = 1.0 / length;
+            if (scale == 0.0)
+                return p;
+
+            x /= scale;
+            y /= scale;
+            z /= scale;
+
+            squared = unify::magnitude2(x, y, z);
+        }
+
+        const auto invLength = 1.0 / std::sqrt(squared);
 
         return {
             static_cast<decltype(p.x)>(x * invLength),
