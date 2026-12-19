@@ -976,6 +976,25 @@ int main(int argc, char* argv[])
             throw runtime_error("Lost the normal of a large square");
     });
 
+    test("Centroid tolerance is independent of normal length", []
+    {
+        constexpr double e = unify::epsilon;
+        const Polygon face{{0, 0, 1}, {4 * e, 0, 1}, {0, 2 * e, 1}};
+        const Polygon thin{{0, 0, 1}, {4 * e, 0, 1}, {0, e / 8, 1}};
+        const Point expected{4 * e / 3, 2 * e / 3, 1};
+
+        for (const double z : {1.0, -1e-200, 1e200})
+        {
+            const Point normal{0, 0, z};
+
+            if (!unify::equal(unify::centroidPolygon(face, normal), expected, e * 0.01))
+                throw runtime_error("Scaling the normal erased a valid centroid");
+
+            if (!unify::zero(unify::centroidPolygon(thin, normal), 0.0))
+                throw runtime_error("Scaling the normal changed the area threshold");
+        }
+    });
+
     test("Distance to a long segment is independent of the starting endpoint", []
     {
         const Point a{-1e16, -1e16, 0}, b{};
@@ -986,6 +1005,19 @@ int main(int argc, char* argv[])
 
         if (unify::pointOnLine(off, a, b) || unify::pointOnLine(off, b, a))
             throw runtime_error("Accepted a point too far from a long segment");
+    });
+
+    test("Perpendicular distance at a diagonal sector boundary", []
+    {
+        const Point p{}, u{1, 1, 0}, v{-1, 1, 0}, normal{0, 0, 1};
+        constexpr double e = unify::epsilon;
+
+        // These points are both inside the coordinate box. Only the first is within epsilon of the ray.
+        if (!unify::pointInSector(p, u, v, {0.5 * e, -0.5 * e, 0}, normal) ||
+            unify::pointInSector(p, u, v, {0.9 * e, -0.9 * e, 0}, normal))
+        {
+            throw runtime_error("The vertex shortcut changed the perpendicular distance limit");
+        }
     });
 
     test("Small inclined face far from the origin", []
@@ -1369,6 +1401,55 @@ int main(int argc, char* argv[])
             {
                 throw runtime_error("Incorrect 270 degree sector for edge length " + to_string(length));
             }
+        }
+    });
+
+    test("Nearly coincident sector boundaries in a tilted plane", []
+    {
+        // Each nonzero cross component is the difference of two products that round to the same double.
+        constexpr double n = 134'217'728.0;
+        const Point p{5, 1, 5}, q{5, 11, 5};
+        const Point u{n, n + 1, n}, v{n + 1, n + 2, n + 1};
+        const auto normal = unify::normalize(Point{-1, 0, 1});
+        const auto reversed = unify::multiply(normal, -1.0);
+
+        if (!unify::pointInSector(p, u, v, q, normal) || unify::pointInSector(p, v, u, q, normal))
+            throw runtime_error("Lost the reflex sector when the cross product rounded to zero");
+
+        if (unify::pointInSector(p, u, v, q, reversed) || !unify::pointInSector(p, v, u, q, reversed))
+            throw runtime_error("Reversing the normal did not reverse the sector");
+    });
+
+    test("A narrow sector still uses distance tolerance at its boundaries", []
+    {
+        constexpr double eps = unify::epsilon;
+        const Point p{}, normal{0, 0, 1};
+        const Point u{1, 0, 0}, v{1, -0.25 * eps, 0};
+        const Point middle{16, -2 * eps, 0}, nearEdge{16, -0.5 * eps, 0};
+
+        if (!unify::pointInSector(p, u, v, {0, 1, 0}, normal))
+            throw runtime_error("Distance tolerance erased the reflex sector");
+
+        if (unify::pointInSector(p, u, v, middle, normal) || !unify::pointInSector(p, v, u, middle, normal))
+            throw runtime_error("Misclassified a point between the two rays");
+
+        if (!unify::pointInSector(p, u, v, nearEdge, normal) ||
+            !unify::pointInSector(p, v, u, nearEdge, normal))
+        {
+            throw runtime_error("Excluded a point within tolerance of the common boundary");
+        }
+    });
+
+    test("Sector direction across extreme scales", []
+    {
+        const Point p{}, q{0, 1, 0}, normal{0, 0, 1};
+
+        for (const double scale : {1e-200, 1e200})
+        {
+            const Point u{scale, scale, 0}, v{scale, 0.5 * scale, 0};
+
+            if (!unify::pointInSector(p, u, v, q, normal) || unify::pointInSector(p, v, u, q, normal))
+                throw runtime_error("Scaling the boundary vectors changed the sector");
         }
     });
 

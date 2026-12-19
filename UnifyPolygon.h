@@ -674,16 +674,15 @@ namespace unify
     template <typename T = Point>
     bool pointInSector(const T& p, const T& u, const T& v, const T& q, const T& normal)
     {
-        if (unify::equal(p, q))
-            return true;
-
         const auto insideU = unify::turn(p, u, normal, q) != TurnDirection::Right;
         const auto insideV = unify::turn(p, v, normal, q) != TurnDirection::Left;
 
-        if (unify::dot(unify::cross(u, v), normal) < 0.0) // Reflex sector
-            return insideU || insideV;
+        if (insideU == insideV)
+            return insideU;
 
-        return insideU && insideV;
+        // Only a reflex sector includes a point that passes just one boundary test.
+        // Use the sign alone to distinguish a narrow sector from its complement.
+        return unify::turn(T{0.0, 0.0, 0.0}, u, normal, v, 0.0) == TurnDirection::Right;
     }
 
     // Convert before subtraction to preserve small offsets along long edges.
@@ -971,26 +970,27 @@ namespace unify
         return false;
     }
 
-	// The area-weighted centroid of a planar polygon, from a triangle fan
-	template <typename P = Point>
-	P centroidPolygon(const std::vector<P>& polygon, const P& normal)
-	{
-		const auto n = polygon.size();
+    // The area-weighted centroid of a planar polygon, from a triangle fan
+    template <typename P = Point>
+    P centroidPolygon(const std::vector<P>& polygon, const P& normal)
+    {
+        const auto n = polygon.size();
 
-		if (polygon.empty())
-			return {};
+        if (polygon.empty())
+            return {};
 
-		if (n < 3)
-		{
-			if (n == 1)
-				return polygon.front();
+        if (n < 3)
+        {
+            if (n == 1)
+                return polygon.front();
 
             return unify::multiply(unify::add(polygon.front(), polygon.back()), 0.5);
         }
 
         // Accumulate offsets to preserve small details far from the origin.
         const Vector origin(polygon[0]);
-        const Vector direction(normal);
+        const auto direction = unify::normalize(Vector(normal));
+
         auto u = Vector(polygon[1]) - origin;
 
         auto twiceArea = 0.0;
@@ -1009,8 +1009,8 @@ namespace unify
             u = v;
         }
 
-        // Match normalPolygon's area tolerance even when the supplied normal is not a unit vector.
-        if (twiceArea * twiceArea <= unify::dot(direction, direction) * epsilon2 * epsilon2)
+        // The unit normal keeps the doubled area in squared model units.
+        if (std::abs(twiceArea) <= epsilon2)
             return {};
 
         const auto invArea = 1.0 / (3.0 * twiceArea);
@@ -1060,36 +1060,35 @@ namespace unify
             return {};
 
         auto nearestDistance2 = (std::numeric_limits<decltype(P::x)>::max)();
+        auto nearestVertex = std::pair(invalidIndex, invalidIndex);
 
-		auto nearestVertex = std::pair(invalidIndex, invalidIndex);
+        for (size_t i = 0; i < polygonA.size(); ++i)
+        {
+            const auto& q = polygonA[i];
 
-		for (size_t i = 0; i < polygonA.size(); ++i)
-		{
-			const auto& q = polygonA[i];
+            const auto j = unify::getClosestVertex(polygonB, q, normal);
 
-			const auto j = unify::getClosestVertex(polygonB, q, normal);
+            if (j == invalidIndex)
+                continue;
 
-			if (j == invalidIndex)
-				continue;
+            const auto& p = polygonB[j];
 
-			const auto& p = polygonB[j];
+            const auto d2 = unify::distance2(p, q);
 
-			const auto d2 = unify::distance2(p, q);
+            if (d2 < nearestDistance2)
+            {
+                if (unify::lineIntersectPolygon(polygonA, q, p, normal, true, false, false))
+                    continue;
 
-			if (d2 < nearestDistance2)
-			{
-				if (unify::lineIntersectPolygon(polygonA, q, p, normal, true, false, false))
-					continue;
+                nearestDistance2 = d2;
 
-				nearestDistance2 = d2;
+                nearestVertex.first = i;
+                nearestVertex.second = j;
+            }
+        }
 
-				nearestVertex.first = i;
-				nearestVertex.second = j;
-			}
-		}
-
-		return nearestVertex;
-	}
+        return nearestVertex;
+    }
 
 	//-------------------------------------------------------------------------------------------------------
 	// Internal helper struct for unifying polygon with interior holes
