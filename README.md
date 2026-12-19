@@ -155,6 +155,10 @@ Select a close-up to see the full triangulation in the [test guide](test/README.
 
 The [default tests](test/README.md#run-the-tests) need only a C++17 compiler and the standard library. [View results](test/README.md#results).
 
+## Geometry and precision
+
+[Robust calculations for 3D polygons](math/README.md) explains how the code handles rounding, thin faces and nearly parallel lines. Explore the [illustrated examples](math/Examples.md), rotate them in the [offline viewer](math/Explore.html) or [run the 58 math tests](math/README.md#run-the-math-tests).
+
 ## Orientation in 3D
 
 Use `turn(p, u, normal, q)` for a line through `p` with direction `u`. When you have both endpoints, use `turnOnLine(a, b, normal, q)` to keep the original coordinates available if rounding affects `b - a`.

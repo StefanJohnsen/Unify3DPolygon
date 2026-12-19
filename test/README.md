@@ -1,6 +1,6 @@
 # Unify 3D polygon tests
 
-**All 105 bundled tests passed** on Windows with MSVC in C++17 mode, including the optional triangulation and stress tests. [Run the tests](#run-the-tests) · [Results](#results) · [Triangulated gear](#from-bridges-to-triangles)
+**57 contour tests and 58 [math tests](../math/README.md) passed** on Windows with MSVC in C++17 mode, including the optional triangulation and stress tests. [Run the tests](#run-the-tests) · [Results](#results) · [Triangulated gear](#from-bridges-to-triangles)
 
 ## A gear with 241 holes
 
@@ -27,6 +27,8 @@ The polygon checks cover vertex count, signed area, crossing edges, vertices ins
 
 ## Run the tests
 
+The [math suite](../math/README.md#run-the-math-tests) is a separate executable. Run it from the repository root. The commands and counts below apply to `UnifyPolygonTests.cpp` only.
+
 The default suite needs a C++17 compiler and the standard library. Start in the [repository root](../README.md).
 
 **Windows · Visual Studio Developer PowerShell**
@@ -51,8 +53,8 @@ To include **triangulation**, place [Triangulate3DPolygon](https://github.com/St
 
 | MSVC build | Default run | With `--stress` |
 | --- | ---: | ---: |
-| Standard library only | 103 passed | 104 passed |
-| With Triangulate3DPolygon | 104 passed | 105 passed |
+| Standard library only | 55 passed | 56 passed |
+| With Triangulate3DPolygon | 56 passed | 57 passed |
 
 The optional test triangulates the plate at its original scale and checks both the triangle count and the sum of the triangle areas. The colour illustrations below show additional triangulations made for this guide.
 
@@ -115,7 +117,7 @@ The winding tests use two holes that run in opposite directions. Reversing the e
 
 The suite also covers closed contours, holes inside holes, small divisors, short edges, nearly parallel segments and thin polygons. The normal tests compare the automatic normal with scaled and reversed normals supplied by the caller.
 
-The area tests start each thin polygon at every vertex and check both windings. Inserting a midpoint on a straight edge must preserve the area vector, even when individual products in Newell's sum exceed the range of `double`.
+The [math tests](../math/MathTests.cpp) start each thin polygon at every vertex and check both windings. Inserting a midpoint on a straight edge must preserve the area vector, even when individual products in Newell's sum exceed the range of `double`.
 
 ## Test your own contours
 
