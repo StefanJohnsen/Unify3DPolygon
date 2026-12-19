@@ -343,39 +343,45 @@ namespace unify
 		return unify::cross(u1, u2);
 	}
 
-	// Newell's method, summed in double so that coordinates far from the origin keep their precision
-	template <typename T = Point>
-	T polygonAreaVector(const std::vector<T>& polygon)
-	{
-		const auto n = unify::sizePolygon(polygon);
+    // Sum Newell's terms relative to the first vertex to preserve small faces far from the origin.
+    template <typename T = Point>
+    T polygonAreaVector(const std::vector<T>& polygon)
+    {
+        const auto n = unify::sizePolygon(polygon);
 
         if (n < 3)
             return {0.0, 0.0, 0.0};
 
-		double ax(0.0), ay(0.0), az(0.0);
+        const auto& origin = polygon.front();
+        Point item{};
+        double ax = 0.0, ay = 0.0, az = 0.0;
 
-		for (size_t i = 0; i < n; i++)
-		{
-			const auto& item = polygon[i];
-			const auto& next = polygon[unify::nextIndex(n, i)];
+        for (size_t i = 0; i < n; ++i)
+        {
+            const auto& p = polygon[unify::nextIndex(n, i)];
+            const Point next{static_cast<double>(p.x) - static_cast<double>(origin.x),
+                             static_cast<double>(p.y) - static_cast<double>(origin.y),
+                             static_cast<double>(p.z) - static_cast<double>(origin.z)};
 
-			ax += (static_cast<double>(next.y) - item.y) * (static_cast<double>(next.z) + item.z);
-			ay += (static_cast<double>(next.z) - item.z) * (static_cast<double>(next.x) + item.x);
-			az += (static_cast<double>(next.x) - item.x) * (static_cast<double>(next.y) + item.y);
-		}
+            ax += (next.y - item.y) * (next.z + item.z);
+            ay += (next.z - item.z) * (next.x + item.x);
+            az += (next.x - item.x) * (next.y + item.y);
+
+            item = next;
+        }
 
         const T area = {static_cast<decltype(T::x)>(ax), static_cast<decltype(T::y)>(ay),
                         static_cast<decltype(T::z)>(az)};
 
-		if (n == 3)
-		{
-			const auto temp = unify::triangleAreaVector(polygon[0], polygon[1], polygon[2]);
+        if (n == 3)
+        {
+            const auto temp = unify::triangleAreaVector(polygon[0], polygon[1], polygon[2]);
 
             return unify::dot(temp, area) < 0.0 ? unify::multiply(temp, -1.0) : temp;
         }
 
-		return area;
-	}
+        return area;
+    }
 
 	template <typename T = Point>
 	T normalPolygon(const std::vector<T>& polygon)
