@@ -73,7 +73,7 @@ The unified polygon starts in the exterior, walks the bridge to the hole, goes a
 
 `unify::unify` expects at least one hole, and throws `std::runtime_error` when the exterior polygon or the list of holes is empty.
 
-The functions are templates, so your own point type can be used instead of `unify::Point`. It needs public `x`, `y` and `z` members of type `float`, and must be constructible from three of them, like `struct Vec3 { float x, y, z; };`.
+The functions are templates, so your own point type can be used instead of `unify::Point`. It needs public `x`, `y` and `z` members of type `float` or `double`, and must be constructible from three of them, like `struct Vec3 { float x, y, z; };`.
 
 `unify::unifyContours` returns the unified polygon as indices into a list of points instead, which avoids the duplicated points. It takes over the polygons it is given and leaves them empty.
 
@@ -154,6 +154,16 @@ Select a close-up to see the full triangulation in the [test guide](test/README.
 </p>
 
 The [default tests](test/README.md#run-the-tests) need only a C++17 compiler and the standard library. [View results](test/README.md#results).
+
+## Orientation in 3D
+
+Use `turn(p, u, normal, q)` for a line through `p` with direction `u`. When you have both endpoints, use `turnOnLine(a, b, normal, q)` to keep the original coordinates available if rounding affects `b - a`.
+
+Both functions return `Left`, `Right` or `NoTurn`. With a unit normal and points in the same plane, the default tolerance is a perpendicular distance of `1e-6` in model units. Pass `0.0` as the last argument to test the sign alone.
+
+The fast calculation uses `double` and estimates roundoff in both the determinant and the distance limit. When roundoff could change the answer, the test recomputes the 3D determinant and, if needed, the distance comparison using floating-point expansions. This C++17 adaptation uses `std::fma` to recover product errors. Use finite coordinates, round-to-nearest arithmetic and no fast-math optimizations. Extreme differences in scale can still cause underflow.
+
+The expansion arithmetic is adapted from Jonathan Richard Shewchuk's public-domain [predicates.c](https://www.cs.cmu.edu/afs/cs/project/quake/public/code/predicates.c). See his [original implementation notes](https://www.cs.cmu.edu/~quake/robust.html) and [Adaptive Precision Floating-Point Arithmetic and Fast Robust Geometric Predicates](https://people.eecs.berkeley.edu/~jrs/papers/robustr.pdf) (1997).
 
 ## References
 The following sources have been utilized in the development of this solution.
