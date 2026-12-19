@@ -1,6 +1,6 @@
 # Unify 3D polygon tests
 
-**All 97 bundled tests passed** on Windows with MSVC in C++17 mode, including the optional triangulation and stress tests. [Run the tests](#run-the-tests) · [Results](#results) · [Triangulated gear](#from-bridges-to-triangles)
+**All 103 bundled tests passed** on Windows with MSVC in C++17 mode, including the optional triangulation and stress tests. [Run the tests](#run-the-tests) · [Results](#results) · [Triangulated gear](#from-bridges-to-triangles)
 
 ## A gear with 241 holes
 
@@ -51,8 +51,8 @@ To include **triangulation**, place [Triangulate3DPolygon](https://github.com/St
 
 | MSVC build | Default run | With `--stress` |
 | --- | ---: | ---: |
-| Standard library only | 95 passed | 96 passed |
-| With Triangulate3DPolygon | 96 passed | 97 passed |
+| Standard library only | 101 passed | 102 passed |
+| With Triangulate3DPolygon | 102 passed | 103 passed |
 
 The optional test triangulates the plate at its original scale and checks both the triangle count and the sum of the triangle areas. The colour illustrations below show additional triangulations made for this guide.
 
@@ -114,6 +114,8 @@ The 32 walls alternate between the top and bottom of the maze. Each of the 33 ch
 The winding tests use two holes that run in opposite directions. Reversing the exterior changes the signed area from 92 to −92. Separate tests verify that passing `false` for `checkWindings` affects only that call and that a second pass preserves the winding of any remaining holes.
 
 The suite also covers closed contours, holes inside holes, small divisors, short edges, nearly parallel segments and thin polygons. The normal tests compare the automatic normal with scaled and reversed normals supplied by the caller.
+
+The area tests start each thin polygon at every vertex and check both windings. Inserting a midpoint on a straight edge must preserve the area vector, even when individual products in Newell's sum exceed the range of `double`.
 
 ## Test your own contours
 
