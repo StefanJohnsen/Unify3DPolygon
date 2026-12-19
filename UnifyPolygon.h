@@ -88,8 +88,10 @@ namespace unify
     {
         if (!unify::equal(p.x, q.x, eps))
             return false;
+
         if (!unify::equal(p.y, q.y, eps))
             return false;
+
         return unify::equal(p.z, q.z, eps);
     }
 
@@ -104,8 +106,10 @@ namespace unify
     {
         if (!unify::equal(p.x, 0.0, tolerance))
             return false;
+
         if (!unify::equal(p.y, 0.0, tolerance))
             return false;
+
         return unify::equal(p.z, 0.0, tolerance);
     }
 
@@ -121,6 +125,7 @@ namespace unify
         const double x = static_cast<double>(p.x) + q.x;
         const double y = static_cast<double>(p.y) + q.y;
         const double z = static_cast<double>(p.z) + q.z;
+
         return {static_cast<decltype(p.x)>(x), static_cast<decltype(p.y)>(y), static_cast<decltype(p.z)>(z)};
     }
 
@@ -130,6 +135,7 @@ namespace unify
         const double x = static_cast<double>(p.x) - q.x;
         const double y = static_cast<double>(p.y) - q.y;
         const double z = static_cast<double>(p.z) - q.z;
+
         return {static_cast<decltype(p.x)>(x), static_cast<decltype(p.y)>(y), static_cast<decltype(p.z)>(z)};
     }
 
@@ -168,6 +174,7 @@ namespace unify
         const double x = static_cast<double>(p.x) - q.x;
         const double y = static_cast<double>(p.y) - q.y;
         const double z = static_cast<double>(p.z) - q.z;
+
         return unify::magnitude2(x, y, z);
     }
 
@@ -257,7 +264,8 @@ namespace unify
 	{
 		const auto n = polygon.size();
 
-		if (n < 2) return 0;
+        if (n < 2)
+            return 0;
 
 		return unify::equal(polygon.front(), polygon.back()) ? n - 1 : n;
 	}
@@ -354,11 +362,13 @@ namespace unify
 
         const auto& origin = polygon.front();
         Point item{};
+
         double ax = 0.0, ay = 0.0, az = 0.0;
 
         for (size_t i = 0; i < n; ++i)
         {
             const auto& p = polygon[unify::nextIndex(n, i)];
+
             const Point next{static_cast<double>(p.x) - static_cast<double>(origin.x),
                              static_cast<double>(p.y) - static_cast<double>(origin.y),
                              static_cast<double>(p.z) - static_cast<double>(origin.z)};
@@ -423,7 +433,7 @@ namespace unify
 
 	//-------------------------------------------------------------------------------------------------------
 
-	// Tests whether point q lies inside the sector at p that is swept from vector u to vector v
+    // Tests whether point q lies inside the sector at p that is swept from vector u to vector v
     template <typename T = Point>
     bool pointInSector(const T& p, const T& u, const T& v, const T& q, const T& normal)
     {
@@ -442,11 +452,18 @@ namespace unify
     // Convert before subtraction to preserve small offsets along long edges.
     struct Vector
     {
-        Vector() : x(0.0), y(0.0), z(0.0) {}
-        Vector(double x, double y, double z) : x(x), y(y), z(z) {}
+        Vector() : x(0.0), y(0.0), z(0.0)
+        {
+        }
+
+        Vector(double x, double y, double z) : x(x), y(y), z(z)
+        {
+        }
 
         template <typename T>
-        explicit Vector(const T& p) : x(p.x), y(p.y), z(p.z) {}
+        explicit Vector(const T& p) : x(p.x), y(p.y), z(p.z)
+        {
+        }
 
         Vector operator-(const Vector& other) const
         {
@@ -471,8 +488,10 @@ namespace unify
 
         const Vector u(v1);
         const Vector v(v2);
+
         const auto uu = unify::dot(u, u);
         const auto vv = unify::dot(v, v);
+
         if (uu <= epsilon2 || vv <= epsilon2)
             return false;
 
@@ -630,6 +649,7 @@ namespace unify
         const Vector origin(polygon[0]);
         const Vector direction(normal);
         auto u = Vector(polygon[1]) - origin;
+
         auto twiceArea = 0.0;
         Vector weightedSum{};
 
@@ -642,6 +662,7 @@ namespace unify
             weightedSum.y += (u.y + v.y) * weight;
             weightedSum.z += (u.z + v.z) * weight;
             twiceArea += weight;
+
             u = v;
         }
 
@@ -650,49 +671,50 @@ namespace unify
             return {};
 
         const auto invArea = 1.0 / (3.0 * twiceArea);
+
         return {
             static_cast<decltype(normal.x)>(origin.x + weightedSum.x * invArea),
             static_cast<decltype(normal.y)>(origin.y + weightedSum.y * invArea),
             static_cast<decltype(normal.z)>(origin.z + weightedSum.z * invArea)
         };
-	}
+    }
 
-	template <typename P = Point>
-	size_t getClosestVertex(const std::vector<P>& polygon, const P& p, const P& normal)
-	{
-		const auto n = polygon.size();
+    template <typename P = Point>
+    size_t getClosestVertex(const std::vector<P>& polygon, const P& p, const P& normal)
+    {
+        const auto n = polygon.size();
 
-		if (n < 2)
-			return invalidIndex;
+        if (n < 2)
+            return invalidIndex;
 
         auto nearestDistance2 = (std::numeric_limits<decltype(P::x)>::max)();
-		auto nearestVertex = invalidIndex;
+        auto nearestVertex = invalidIndex;
 
-		for (size_t i = 0; i < n; ++i)
-		{
-			const P& q = polygon[i];
+        for (size_t i = 0; i < n; ++i)
+        {
+            const P& q = polygon[i];
 
-			const auto d2 = unify::distance2(p, q);
+            const auto d2 = unify::distance2(p, q);
 
-			if (d2 < nearestDistance2)
-			{
-				if (unify::lineIntersectPolygon(polygon, q, p, normal, true, false, false))
-					continue;
+            if (d2 < nearestDistance2)
+            {
+                if (unify::lineIntersectPolygon(polygon, q, p, normal, true, false, false))
+                    continue;
 
-				nearestDistance2 = d2;
-				nearestVertex = i;
-			}
-		}
+                nearestDistance2 = d2;
+                nearestVertex = i;
+            }
+        }
 
-		return nearestVertex;
-	}
+        return nearestVertex;
+    }
 
-	template <typename P = Point>
-	std::pair<size_t, size_t> getClosestVertex(const std::vector<P>& polygonA, const std::vector<P>& polygonB,
-	                                           const P& normal)
-	{
-		if (polygonA.empty() || polygonB.empty())
-			return {};
+    template <typename P = Point>
+    std::pair<size_t, size_t> getClosestVertex(const std::vector<P>& polygonA, const std::vector<P>& polygonB,
+                                               const P& normal)
+    {
+        if (polygonA.empty() || polygonB.empty())
+            return {};
 
         auto nearestDistance2 = (std::numeric_limits<decltype(P::x)>::max)();
 
@@ -744,6 +766,7 @@ namespace unify
 		{
 			return _points.empty();
 		}
+
 		size_t size() const
 		{
 			return _points.size();
@@ -753,10 +776,12 @@ namespace unify
 		{
 			_exclude[index] = 1;
 		}
+
 		void include(const size_t index)
 		{
 			_exclude[index] = 0;
 		}
+
 		bool isExcluded(const size_t index) const
 		{
 			return _exclude[index] != 0;
@@ -766,6 +791,7 @@ namespace unify
 		{
 			return _points[index];
 		}
+
 		const P& operator[](const size_t index) const
 		{
 			return _points[index];
@@ -867,10 +893,13 @@ namespace unify
 		{
 			if (unify::zero(normal))
 				throw std::runtime_error("Normal not defined");
+
 			if (contours.unifyPolygon.empty())
 				throw std::runtime_error("Empty exterior indices");
+
 			if (contours.unifyPoints.empty())
 				throw std::runtime_error("Empty exterior points");
+
 			if (contours.polygons.empty())
 				throw std::runtime_error("Empty interior points");
 
@@ -883,6 +912,7 @@ namespace unify
 		{
 			if (exteriorPolygon.empty())
 				throw std::runtime_error("Empty exterior points");
+
 			if (interiorPolygon.empty())
 				throw std::runtime_error("Empty interior points");
 
@@ -897,12 +927,15 @@ namespace unify
 		{
 			if (unify::zero(normal))
 				throw std::runtime_error("Normal not defined");
+
 			if (exteriorPolygon.empty())
 				throw std::runtime_error("Empty exterior points");
+
 			if (interiorPolygon.empty())
 				throw std::runtime_error("Empty interior points");
 
 			// The sector tests need the normal in the direction that normalPolygon gives the exterior polygon
+
 			if (unify::dot(unify::polygonAreaVector(exteriorPolygon), normal) < 0.0)
                 normal = unify::multiply(normal, -1.0);
 
@@ -1152,6 +1185,7 @@ namespace unify
             sorted.reserve(centerNeighbors.size());
 
             const P& center = centers[index];
+
             for (size_t i = 0; i < centerNeighbors.size(); ++i)
             {
                 if (centers.isExcluded(i))
@@ -1166,6 +1200,7 @@ namespace unify
             // Store the nearest neighbor last so it can be removed with pop_back().
             auto& list = centerNeighbors[index];
             list.reserve(sorted.size());
+
             for (auto it = sorted.rbegin(); it != sorted.rend(); ++it)
                 list.push_back(it->second);
         }
@@ -1215,6 +1250,7 @@ namespace unify
             }
 
             const auto& neighbors = list[index];
+
             for (auto it = neighbors.rbegin(); it != neighbors.rend(); ++it)
             {
                 if (isVisibleNeighbor(index, *it))
@@ -1242,6 +1278,7 @@ namespace unify
 			{
 				if (index == excludePolygonIndexA || index == excludePolygonIndexB)
 					continue;
+
 				if (!unify::lineIntersectPolygon(polygons[index], l1, l2, normal, false, false, false))
 					continue;
 
@@ -1383,6 +1420,7 @@ namespace unify
 			auto nextIndex = exteriorVertex;
 
 			// The nearest points before and after that do not lie in the point itself
+
 			for (size_t i = 1; i < n && unify::equal(points[prevIndex], item); ++i)
 				prevIndex = prevIndex == 0 ? n - 1 : prevIndex - 1;
 
@@ -1407,15 +1445,18 @@ namespace unify
                     continue;
 
                 const auto& p = points[i];
+
                 auto centerIndex = invalidIndex;
 
                 for (size_t j = 0; j < polygons.size(); ++j)
                 {
                     const auto& polygon = polygons[j];
+
                     for (size_t k = 0; k < polygon.size(); ++k)
                     {
                         const auto& q = polygon[k];
                         const auto distance = unify::distance2(p, q);
+
                         if (centerIndex != invalidIndex && distance >= link.distance)
                             continue;
 
@@ -1448,6 +1489,7 @@ namespace unify
 			std::unordered_map<size_t, NeighborLink> nearestNeighbors;
 
 			// Step 1: Propose each exterior point's first valid neighbor
+
 			for (size_t pointIndex = 0; pointIndex < points.size(); ++pointIndex)
 			{
                 const auto centerIndex = getNearestVisibleCenter(pointIndex);
@@ -1457,6 +1499,7 @@ namespace unify
 
                 const auto& polygon = polygons[centerIndex];
                 const auto vertexIndex = unify::getClosestVertex(polygon, points[pointIndex], normal);
+
                 if (vertexIndex == invalidIndex)
                     continue;
 
@@ -1464,7 +1507,9 @@ namespace unify
                     continue;
 
                 const auto distance = unify::distance2(points[pointIndex], polygon[vertexIndex]);
+
                 const auto neighbor = nearestNeighbors.find(centerIndex);
+
                 if (neighbor != nearestNeighbors.end() && distance >= neighbor->second.distance)
                     continue;
 
@@ -1478,6 +1523,7 @@ namespace unify
             {
                 NeighborLink link{};
                 const auto centerIndex = findBridge(link);
+
                 if (centerIndex == invalidIndex)
                     return;
 
@@ -1485,6 +1531,7 @@ namespace unify
             }
 
 			// Step 2: Assign each winning exterior point to its center
+
 			for (const auto& [centerIndex, link] : nearestNeighbors)
 			{
 				if (centers.isExcluded(centerIndex))
@@ -1511,6 +1558,7 @@ namespace unify
 
 				centers.exclude(centerBegin);
 				centers.exclude(centerIndex);
+
                 computeCenterNeighbors(centerIndex);
 			}
 		}
@@ -1522,6 +1570,7 @@ namespace unify
 			std::unordered_map<size_t, std::pair<size_t, NeighborLink>> nearestNeighbors;
 
 			// Step 1: Propose each last center point's first valid center neighbor
+
 			for (size_t indexOfList = 0; indexOfList < listOfCenters.size(); ++indexOfList)
 			{
 				if (points.isExcluded(indexOfList))
@@ -1554,13 +1603,14 @@ namespace unify
 				                                       polygons[nextCenterIndex][nextVertexIndex]);
 
                 const auto it = nearestNeighbors.find(nextCenterIndex);
+
                 if (it != nearestNeighbors.end())
                 {
                     auto& neighbor = it->second;
-
 					auto& [_, link] = neighbor;
 
 					// Only replace if this candidate is closer
+
 					if (distance >= link.distance)
 						continue;
 
@@ -1592,6 +1642,7 @@ namespace unify
 			continueExtend = false;
 
 			// Step 2: Assign each winning exterior point to its center
+
 			for (const auto& [nextCenterIndex, neighbor] : nearestNeighbors)
 			{
 				if (centers.isExcluded(nextCenterIndex))
@@ -1624,6 +1675,7 @@ namespace unify
 
 				// Exclude this center (and polygon)
 				centers.exclude(nextCenterIndex);
+
                 computeCenterNeighbors(nextCenterIndex);
 			}
 
@@ -1687,6 +1739,7 @@ namespace unify
 				// Initialize the first center
 				auto centerIndex = list[0];
 				auto& startCenter = centers[centerIndex];
+
 				startCenter.next = 0;
 				startCenter.polygon.emplace_back(static_cast<uint32_t>(centerIndex));
 
@@ -1723,6 +1776,7 @@ namespace unify
 				throw std::runtime_error("next out of range");
 
 			// Split polygon
+
 			if (item.next != 0)
 			{
 				const auto pos = static_cast<iteratorPosition>(item.next + 1);
@@ -1776,6 +1830,7 @@ namespace unify
 			}
 
 			// Split polygon
+
 			if (item.next != 0)
 			{
 				appendCenterPolygon(item, static_cast<iteratorPosition>(item.next));
@@ -1783,6 +1838,7 @@ namespace unify
 			}
 
 			// Append polygon
+
 			if (!item.polygon.empty())
 			{
 				appendCenterPolygon(item);
@@ -1845,6 +1901,7 @@ namespace unify
 	  public:
 		P normal;
 		bool unifiedPolygon;
+
 		Points<P> points;
 		Points<Center<P>> centers;
 
@@ -1871,6 +1928,7 @@ namespace unify
 
 		// A round that connects no hole will not connect one in the next round either. The holes
 		// that are left can not be reached, as a hole without area, and are left out.
+
 		if (rest.polygons.size() >= count)
 			return {rest.unifyPolygon, rest.unifyPoints};
 
