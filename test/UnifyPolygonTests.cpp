@@ -1267,6 +1267,40 @@ int main(int argc, char* argv[])
             throw runtime_error("Expected the shortest connection between the rectangles");
     });
 
+    test("Closest vertex with float coordinates", []
+    {
+        struct Position32
+        {
+            float x, y, z;
+        };
+
+        const Position32 normal{0, 0, 1};
+        const vector<Position32> left{{0, 0, 0}, {-1, 0, 0}, {-1, -1, 0}, {0, -1, 0}};
+        const vector<Position32> right{{4096, 1.75f, 0}, {4096, 1.875f, 0}, {4097, 1.875f, 0}, {4097, 1.75f, 0}};
+
+        // In float, the first squared distance rounds up past the second one.
+        const auto nearest = unify::getClosestVertex(right, left.front(), normal);
+        const auto [i, j] = unify::getClosestVertex(right, left, normal);
+
+        if (nearest != 0 || i != 0 || j != 0)
+            throw runtime_error("Rounding the best distance changed the closest vertex");
+    });
+
+    test("Empty polygons have no closest vertex pair", []
+    {
+        const Point normal{0, 0, 1};
+        const Polygon empty;
+        const Polygon triangle{{0, 0, 0}, {0, 1, 0}, {1, 0, 0}};
+        const auto missing = std::pair(unify::invalidIndex, unify::invalidIndex);
+
+        if (unify::getClosestVertex(empty, triangle, normal) != missing ||
+            unify::getClosestVertex(triangle, empty, normal) != missing ||
+            unify::getClosestVertex(empty, empty, normal) != missing)
+        {
+            throw runtime_error("Expected two invalid indices for empty input");
+        }
+    });
+
     test("Shortest bridge when both squared lengths round to the same float", []
     {
         const vector<Vector> plate{{0, 0, 0}, {8193, 0, 0}, {8193, 20000, 0}, {0, 20000, 0}};

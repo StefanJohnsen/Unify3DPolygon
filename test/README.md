@@ -1,6 +1,6 @@
 # Unify 3D polygon tests
 
-**All 103 bundled tests passed** on Windows with MSVC in C++17 mode, including the optional triangulation and stress tests. [Run the tests](#run-the-tests) · [Results](#results) · [Triangulated gear](#from-bridges-to-triangles)
+**All 105 bundled tests passed** on Windows with MSVC in C++17 mode, including the optional triangulation and stress tests. [Run the tests](#run-the-tests) · [Results](#results) · [Triangulated gear](#from-bridges-to-triangles)
 
 ## A gear with 241 holes
 
@@ -51,8 +51,8 @@ To include **triangulation**, place [Triangulate3DPolygon](https://github.com/St
 
 | MSVC build | Default run | With `--stress` |
 | --- | ---: | ---: |
-| Standard library only | 101 passed | 102 passed |
-| With Triangulate3DPolygon | 102 passed | 103 passed |
+| Standard library only | 103 passed | 104 passed |
+| With Triangulate3DPolygon | 104 passed | 105 passed |
 
 The optional test triangulates the plate at its original scale and checks both the triangle count and the sum of the triangle areas. The colour illustrations below show additional triangulations made for this guide.
 

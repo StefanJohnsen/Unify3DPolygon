@@ -1107,7 +1107,7 @@ namespace unify
         if (n < 2)
             return invalidIndex;
 
-        auto nearestDistance2 = (std::numeric_limits<decltype(P::x)>::max)();
+        auto nearestDistance2 = (std::numeric_limits<double>::max)();
         auto nearestVertex = invalidIndex;
 
         for (size_t i = 0; i < n; ++i)
@@ -1134,9 +1134,9 @@ namespace unify
                                                const P& normal)
     {
         if (polygonA.empty() || polygonB.empty())
-            return {};
+            return {invalidIndex, invalidIndex};
 
-        auto nearestDistance2 = (std::numeric_limits<decltype(P::x)>::max)();
+        auto nearestDistance2 = (std::numeric_limits<double>::max)();
         auto nearestVertex = std::pair(invalidIndex, invalidIndex);
 
         for (size_t i = 0; i < polygonA.size(); ++i)
