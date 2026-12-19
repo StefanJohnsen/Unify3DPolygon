@@ -1020,6 +1020,16 @@ int main(int argc, char* argv[])
         }
     });
 
+    test("A nonzero unit normal is independent of the model tolerance", []
+    {
+        Polygon exterior{{0, 0, 0}, {100, 0, -100}, {100, 100, -200}, {0, 100, -100}};
+        vector<Polygon> holes{{{30, 30, -60}, {30, 50, -80}, {50, 50, -100}, {50, 30, -80}}};
+        const auto result = unify::unifyContours(exterior, holes, Point{1, 1, 1});
+
+        if (result.first.size() != 10)
+            throw runtime_error("Expected a bridge between two tilted squares");
+    });
+
     test("Small inclined face far from the origin", []
     {
         constexpr double a = 1'000'000.0;

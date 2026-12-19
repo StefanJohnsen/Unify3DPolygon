@@ -1233,7 +1233,7 @@ namespace unify
 	{
         PolygonContours(PolygonContours& contours, bool checkWindings) : normal(contours.normal), unifiedPolygon(true)
 		{
-			if (unify::zero(normal))
+            if (unify::zero(normal, 0.0))
 				throw std::runtime_error("Normal not defined");
 
 			if (contours.unifyPolygon.empty())
@@ -1267,7 +1267,7 @@ namespace unify
                         bool checkWindings)
             : normal(unify::normalize(n)), unifiedPolygon(false)
 		{
-			if (unify::zero(normal))
+            if (unify::zero(normal, 0.0))
 				throw std::runtime_error("Normal not defined");
 
 			if (exteriorPolygon.empty())
