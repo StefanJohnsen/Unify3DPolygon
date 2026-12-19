@@ -585,6 +585,26 @@ static void checkTriangleArea(Polygon triangle, Point expected)
     }
 }
 
+static void checkIntersection(Point a, Point b, Point c, Point d, const Point& normal, bool expected)
+{
+    for (int order = 0; order < 2; ++order)
+    {
+        for (const auto& n : {normal, unify::multiply(normal, -1.0)})
+        {
+            if (unify::lineIntersectLine(a, b, c, d, n) != expected ||
+                unify::lineIntersectLine(b, a, c, d, n) != expected ||
+                unify::lineIntersectLine(a, b, d, c, n) != expected ||
+                unify::lineIntersectLine(b, a, d, c, n) != expected)
+            {
+                throw runtime_error(expected ? "Missed a segment intersection" : "Unexpected segment intersection");
+            }
+        }
+
+        std::swap(a, c);
+        std::swap(b, d);
+    }
+}
+
 int main(int argc, char* argv[])
 {
     const bool obj = argc >= 3 && string(argv[1]) == "--obj";
@@ -954,6 +974,18 @@ int main(int argc, char* argv[])
 
         if (!unify::equal(unify::normalPolygon(square), Point{0, 0, -1}, 1e-15))
             throw runtime_error("Lost the normal of a large square");
+    });
+
+    test("Distance to a long segment is independent of the starting endpoint", []
+    {
+        const Point a{-1e16, -1e16, 0}, b{};
+        const Point on{-1, -1, 0}, off{-1, -1, 2 * unify::epsilon};
+
+        if (!unify::pointOnLine(on, a, b) || !unify::pointOnLine(on, b, a))
+            throw runtime_error("Lost a point just before the end of a long segment");
+
+        if (unify::pointOnLine(off, a, b) || unify::pointOnLine(off, b, a))
+            throw runtime_error("Accepted a point too far from a long segment");
     });
 
     test("Small inclined face far from the origin", []
@@ -1441,6 +1473,37 @@ int main(int argc, char* argv[])
         }
     });
 
+    test("Four turns at a shallow crossing", []
+    {
+        // The closest endpoint is about 1.399e-6 from the opposite line.
+        const Point a{-11855784175.669178, -27424430214.402565, 0};
+        const Point b{4921431824.330823, -2995266779.870114, 0};
+        const Point c{14922487105.96276, 11567185893.611725, 0};
+        const Point d{-1854728894.0372372, -12861977540.920889, 0};
+
+        checkIntersection(a, b, c, d, {0, 0, 1}, true);
+
+        for (const double z : {-1.0, 1.0})
+        {
+            const Point normal{0, 0, z};
+
+            const auto left = z > 0.0 ? TurnDirection::Left : TurnDirection::Right;
+            const auto right = z > 0.0 ? TurnDirection::Right : TurnDirection::Left;
+
+            for (const double tolerance : {0.0, 1e-6})
+            {
+                if (unify::turnOnLine(a, b, normal, c, tolerance) != left ||
+                    unify::turnOnLine(a, b, normal, d, tolerance) != right ||
+                    unify::turnOnLine(c, d, normal, a, tolerance) != right ||
+                    unify::turnOnLine(c, d, normal, b, tolerance) != left ||
+                    unify::turnOnLine(d, c, normal, b, tolerance) != right)
+                {
+                    throw runtime_error("Reversing a segment or normal changed the crossing");
+                }
+            }
+        }
+    });
+
     test("Turn across extreme scales", []
     {
         const Point normal{0, 0, 1};
@@ -1459,6 +1522,85 @@ int main(int argc, char* argv[])
         }
     });
 
+    test("Crossing between almost parallel segments", []
+    {
+        const Point a{}, b{100, 0, 0};
+        const Point normal{0, 0, 1};
+
+        for (const double height : {10.0 * unify::epsilon, 0.25 * unify::epsilon})
+        {
+            const Point c{0, -height, 0}, d{100, height, 0};
+
+            checkIntersection(a, b, c, d, normal, true);
+            checkIntersection(a, b, {0, height, 0}, {100, 2 * height, 0}, normal, false);
+        }
+    });
+
+    test("Shallow crossing in a tilted plane far from the origin", []
+    {
+        constexpr double x = 1'000'000.0;
+        constexpr double h = 10.0 * unify::epsilon;
+        const Point a{x, x, x}, b{x + 100, x, x + 100};
+        const Point c{x, x - h, x}, d{x + 100, x + h, x + 100};
+        const auto normal = unify::normalize(Point{-1, 0, 1});
+
+        checkIntersection(a, b, c, d, normal, true);
+
+        if (!unify::lineIntersectPolygon(Polygon{c, d}, a, b, normal, false, false, true))
+            throw runtime_error("Missed a crossing on an open contour");
+    });
+
+    test("Shallow crossing in a large plane with a rounded unit normal", []
+    {
+        // All four points lie on z = 2x - y. Rounding the unit normal can move a point by more than epsilon.
+        constexpr double x = 100'000'000'000.0;
+        const Point a{}, b{x, x / 2, 1.5 * x};
+        const Point c{x / 5, x / 10 + 1, 0.3 * x - 1};
+        const Point d{0.8 * x, 0.4 * x - 1, 1.2 * x + 1};
+
+        checkIntersection(a, b, c, d, unify::normalize(Point{-2, 1, 1}), true);
+    });
+
+    test("Endpoint contact and collinear segments", []
+    {
+        const Point a{}, b{100, 0, 0};
+        const Point normal{0, 0, 1};
+
+        checkIntersection(a, b, a, {100, 1e-5, 0}, normal, true);
+        checkIntersection(a, b, {50, 0, 0}, {100, 1e-5, 0}, normal, true);
+        checkIntersection(a, b, {25, 0, 0}, {75, 0, 0}, normal, false);
+        checkIntersection(a, b, {0, 1e-7, 0}, {100, 1e-7, 0}, normal, false);
+        checkIntersection(a, b, a, a, normal, false);
+        checkIntersection(a, b, {50, -1e-7, 0}, {50, 1e-7, 0}, normal, false);
+    });
+
+    test("Distance past a segment endpoint", []
+    {
+        const Point a{}, b{100, 0, 0};
+        const Point normal{0, 0, 1};
+        constexpr double inside = 0.5 * unify::epsilon;
+        constexpr double outside = 1.5 * unify::epsilon;
+
+        checkIntersection(a, b, {-inside, -1, 0}, {-inside, 1, 0}, normal, true);
+        checkIntersection(a, b, {-outside, -1, 0}, {-outside, 1, 0}, normal, false);
+    });
+
+    test("A projected crossing must respect the distance in 3D", []
+    {
+        const Point a{}, b{100, 0, 0};
+        const Point normal{0, 0, 1};
+        constexpr double inside = 0.5 * unify::epsilon;
+        constexpr double outside = 1.5 * unify::epsilon;
+
+        checkIntersection(a, b, {50, -1, inside}, {50, 1, inside}, normal, true);
+        checkIntersection(a, b, {50, -1, outside}, {50, 1, outside}, normal, false);
+        checkIntersection(a, b, {0, -1e-5, outside}, {100, 1e-5, outside}, normal, false);
+
+        // At the midpoint the gap is half the height of the last endpoint.
+        checkIntersection(a, b, {0, -1e-5, 0}, {100, 1e-5, 2 * unify::epsilon}, normal, true);
+        checkIntersection(a, b, {0, -1e-5, 0}, {100, 1e-5, 3 * unify::epsilon}, normal, false);
+    });
+
     test("Short and nearly parallel segments", []
     {
         const Point a{0, 0, 0};
@@ -1474,11 +1616,86 @@ int main(int argc, char* argv[])
             throw runtime_error("Missed a shallow crossing");
 
         double t1 = 0.0, t2 = 0.0;
-        if (unify::intersect(a, b, c, b, t1, t2) ||
-            unify::intersect(a, b, c, {b.x, 0.5 * unify::epsilon * b.x, 0}, t1, t2))
+
+        if (unify::intersect(a, b, c, b, t1, t2))
+            throw runtime_error("Parallel lines have no unique closest pair");
+
+        // The intersection of the infinite lines lies beyond both segments.
+        const Point shallow{b.x, 0.5 * unify::epsilon * b.x, 0};
+
+        if (!unify::intersect(a, b, c, shallow, t1, t2) ||
+            !unify::equal(t1, 4.0, 1e-12) || !unify::equal(t2, 4.0, 1e-12))
         {
-            throw runtime_error("Expected parallel lines within angular tolerance");
+            throw runtime_error("Lost the crossing of two nonparallel lines");
         }
+    });
+
+    test("Closest points across the polygon plane", []
+    {
+        const Point a{0, 0, 0}, b{100, 0, 0};
+        const Point normal{0, 0, 1};
+        constexpr double inside = 0.5 * unify::epsilon;
+        constexpr double outside = 1.5 * unify::epsilon;
+
+        checkIntersection(a, b, {50, 0, -1}, {50, 0, 1}, normal, true);
+        checkIntersection(a, b, {50, inside, -1}, {50, inside, 1}, normal, true);
+        checkIntersection(a, b, {50, outside, -1}, {50, outside, 1}, normal, false);
+    });
+
+    test("Rounded directions must not create a crossing", []
+    {
+        for (const double k : {0x1p-19, 0x1p-23})
+        {
+            const double x = std::ldexp(k, 54), y = 0.75 * x;
+            const Point a{-k, k, 0}, b{x, y, 0};
+            const Point c{0, 3 * k, 0}, d{x - 2 * k, y, 0};
+
+            checkIntersection(a, b, c, d, {0, 0, 1}, false);
+            checkIntersection(a, b, {0, 0, 0}, d, {0, 0, 1}, true);
+        }
+    });
+
+    test("Closest points at extreme scales", []
+    {
+        double t1 = 0.0, t2 = 0.0;
+
+        for (const double scale : {1e-200, 1e200})
+        {
+            const unify::Vector u{scale, 0, 0}, v{0, scale, 0};
+            const unify::Vector offset{0.5 * scale, -0.5 * scale, 0};
+
+            if (!unify::closestPointParameters(offset, u, v, t1, t2) || t1 != 0.5 || t2 != 0.5)
+                throw runtime_error("The closest points should be at the midpoints");
+
+            if (unify::closestPointParameters(offset, u, u, t1, t2))
+                throw runtime_error("Parallel lines have no unique closest pair");
+        }
+
+        checkIntersection({}, {1e200, 0, 0}, {5e199, -5e199, 0}, {5e199, 5e199, 0}, {0, 0, 1}, true);
+
+        if (unify::closestPointParameters({1e200, 0, 0}, {1e-200, 0, 0}, {0, 1, 0}, t1, t2))
+            throw runtime_error("Accepted a parameter outside the range of double");
+    });
+
+    test("Closest points at a tiny nonzero angle", []
+    {
+        const Point a{}, u{1, 0, 0};
+        const Point b{0, -1e-200, 0}, v{1, 2e-200, 0};
+        double t1 = 0.0, t2 = 0.0;
+
+        if (!unify::intersect(a, u, b, v, t1, t2) || t1 != 0.5 || t2 != 0.5)
+            throw runtime_error("Squaring the cross product erased the intersection");
+    });
+
+    test("Parallelism with nearly equal products", []
+    {
+        constexpr double n = 134'217'728.0;
+        const Point u{n, n + 1, 0}, v{n + 1, n + 2, 0};
+        const Point offset{-1, -1, 0};
+        double t1 = 0.0, t2 = 0.0;
+
+        if (!unify::intersect(Point{}, u, offset, v, t1, t2) || t1 != 1.0 || t2 != 1.0)
+            throw runtime_error("The directions have a nonzero determinant");
     });
 
     test("Small square centroid with both windings", []

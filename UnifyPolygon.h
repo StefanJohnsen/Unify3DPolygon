@@ -710,14 +710,70 @@ namespace unify
         double x, y, z;
     };
 
+    // Compare the projections of two segments (a to b and c to d) on one coordinate axis.
+    // Each projection may extend by epsilon toward the other, so the gap must exceed 2 * epsilon.
+    // A true result on any axis rules out an intersection. A false result is inconclusive.
     inline bool separated(double a, double b, double c, double d)
     {
-        // Each segment may extend by epsilon at its endpoint.
         return (std::min)(a, b) - (std::max)(c, d) > 2.0 * epsilon ||
                (std::min)(c, d) - (std::max)(a, b) > 2.0 * epsilon;
     }
 
-    // Parameters of the closest points on two non-parallel lines.
+    // Scale extreme vectors by powers of two before taking cross products.
+    inline int scaleDirection(Vector& v)
+    {
+        if (std::isnormal(unify::magnitude2(v)) || unify::zero(v, 0.0))
+            return 0;
+
+        constexpr int target = std::numeric_limits<double>::max_exponent / 2 - 2;
+        const int shift = Expansion::shift(Vector{}, v);
+        const int power = shift < 0 ? shift + target : shift;
+
+        v.x = std::scalbn(v.x, power);
+        v.y = std::scalbn(v.y, power);
+        v.z = std::scalbn(v.z, power);
+
+        return power;
+    }
+
+    // Given offset = p2 - p1, find t1 and t2 that minimize the distance between
+    // p1 + t1 * u and p2 + t2 * v. Both lines are infinite, so t1 and t2 may lie outside [0, 1].
+    // Parallel lines have no unique closest pair. A true result may describe skew lines.
+    // The optional unit normal is perpendicular to both directions.
+    inline bool closestPointParameters(Vector offset, Vector u, Vector v, double& t1, double& t2,
+                                       Vector* plane = nullptr)
+    {
+        const int shift = unify::scaleDirection(offset);
+        const int du = unify::scaleDirection(u) - shift;
+        const int dv = unify::scaleDirection(v) - shift;
+
+        const auto n = unify::triangleAreaVector(Vector{}, u, v);
+
+        if (unify::zero(n, 0.0))
+            return false;
+
+        // Project onto a unit normal so a small nonzero cross product is never squared here.
+        const auto normal = unify::normalize(n);
+        const auto denom = unify::dot(n, normal);
+
+        const double first = unify::dot(unify::triangleAreaVector(Vector{}, offset, v), normal) / denom;
+        const double second = unify::dot(unify::triangleAreaVector(Vector{}, offset, u), normal) / denom;
+
+        t1 = du == 0 ? first : std::scalbn(first, du);
+        t2 = dv == 0 ? second : std::scalbn(second, dv);
+
+        if (!std::isfinite(t1) || !std::isfinite(t2))
+        {
+            t1 = t2 = 0.0;
+            return false;
+        }
+
+        if (plane)
+            *plane = normal;
+
+        return true;
+    }
+
     template <typename T = Point>
     bool intersect(const T& p1, const T& v1, const T& p2, const T& v2, double& t1, double& t2)
     {
@@ -732,16 +788,64 @@ namespace unify
         if (uu <= epsilon2 || vv <= epsilon2)
             return false;
 
-        // The cross product avoids subtracting nearly equal dot products at shallow angles.
-        const auto n = unify::cross(u, v);
-        const auto denom = unify::dot(n, n);
-        if (denom <= epsilon2 * uu * vv)
+        const auto offset = Vector(p2) - Vector(p1);
+        return unify::closestPointParameters(offset, u, v, t1, t2);
+    }
+
+    // At a projected crossing the gap along the normal is
+    // |(c - a) . (u x v)| / |unit(normal) . (u x v)|. Compare before division.
+    inline bool crossingWithinTolerance(const Vector& a, const Vector& b, const Vector& c, const Vector& d,
+                                        const Vector& normal)
+    {
+        const int u = Expansion::shift(a, b);
+        const int v = Expansion::shift(c, d);
+        const int w = Expansion::shift(a, c, epsilon);
+
+        const Expansion ux(b.x, a.x, u), uy(b.y, a.y, u), uz(b.z, a.z, u);
+
+        const Expansion vx(d.x, c.x, v), vy(d.y, c.y, v), vz(d.z, c.z, v);
+
+        const Expansion wx(c.x, a.x, w), wy(c.y, a.y, w), wz(c.z, a.z, w);
+
+        const auto x = uy * vz - uz * vy;
+        const auto y = uz * vx - ux * vz;
+        const auto z = ux * vy - uy * vx;
+
+        const auto gap = wx * x + wy * y + wz * z;
+
+        if (gap.leading() == 0.0)
+            return true;
+
+        const Expansion nx(normal.x), ny(normal.y), nz(normal.z);
+        const auto projection = nx * x + ny * y + nz * z;
+        const auto length2 = nx * nx + ny * ny + nz * nz;
+
+        const Expansion distance(std::scalbn(epsilon, w));
+        const auto limit = distance * projection;
+        return (gap * gap * length2 - limit * limit).leading() <= 0.0;
+    }
+
+    // Test the original endpoints before accepting a crossing computed from rounded directions.
+    inline bool crossesLine(const Vector& a, const Vector& b, const Vector& c, const Vector& d, const Vector& normal)
+    {
+        const auto start = unify::turnOnLine(a, b, normal, c, 0.0);
+        const auto end = unify::turnOnLine(a, b, normal, d, 0.0);
+
+        if (start != end)
+            return true;
+
+        if (start == TurnDirection::NoTurn)
             return false;
 
-        const auto offset = Vector(p2) - Vector(p1);
-        t1 = unify::dot(unify::cross(offset, v), n) / denom;
-        t2 = unify::dot(unify::cross(offset, u), n) / denom;
-        return true;
+        // On the same side, measure the distance past the nearer endpoint along the segment.
+        const auto first = std::abs(unify::dot(unify::triangleAreaVector(a, b, c), normal));
+        const auto last = std::abs(unify::dot(unify::triangleAreaVector(a, b, d), normal));
+
+        if (first == last)
+            return false;
+
+        const auto ratio = (std::min)(first, last) / (std::max)(first, last);
+        return ratio <= epsilon / (unify::magnitude(d - c) + epsilon);
     }
 
     template <typename T = Point>
@@ -753,14 +857,13 @@ namespace unify
             return false;
         }
 
-        const Vector a(l1);
-        const Vector b(s1);
-        const auto v1 = Vector(l2) - a;
-        const auto v2 = Vector(s2) - b;
+        const Vector a(l1), b(l2);
+        const Vector c(s1), d(s2);
 
-        double t1 = 0.0, t2 = 0.0;
+        const auto v1 = b - a;
+        const auto v2 = d - c;
 
-        if (!unify::intersect(a, v1, b, v2, t1, t2))
+        if (unify::magnitude2(v1) <= epsilon2 || unify::magnitude2(v2) <= epsilon2)
             return false;
 
         const auto onSegment = [](const double t, const Vector& v)
@@ -773,31 +876,35 @@ namespace unify
             return excess * excess * unify::dot(v, v) <= epsilon2;
         };
 
-        if (!onSegment(t1, v1) || !onSegment(t2, v2))
+        const auto offset = c - a;
+        double t1 = 0.0, t2 = 0.0;
+        Vector plane;
+
+        if (unify::closestPointParameters(offset, v1, v2, t1, t2, &plane) &&
+            onSegment(t1, v1) && onSegment(t2, v2))
+        {
+            const auto dx = v1.x * t1 - v2.x * t2 - offset.x;
+            const auto dy = v1.y * t1 - v2.y * t2 - offset.y;
+            const auto dz = v1.z * t1 - v2.z * t2 - offset.z;
+
+            if (unify::magnitude2(dx, dy, dz) <= epsilon2)
+                return unify::crossesLine(a, b, c, d, plane) && unify::crossesLine(c, d, a, b, plane);
+        }
+
+        // Nearly parallel segments can cross even when the line parameters are unreliable.
+        // Compare signs without a distance tolerance so a shallow crossing survives.
+        const auto straddles = [&normal](const T& p, const T& q, const T& r, const T& s)
+        {
+            return unify::turnOnLine(p, q, normal, r, 0.0) != unify::turnOnLine(p, q, normal, s, 0.0);
+        };
+
+        if (!straddles(l1, l2, s1, s2) || !straddles(s1, s2, l1, l2))
             return false;
 
-        const auto offset = b - a;
-        const auto dx = v1.x * t1 - v2.x * t2 - offset.x;
-        const auto dy = v1.y * t1 - v2.y * t2 - offset.y;
-        const auto dz = v1.z * t1 - v2.z * t2 - offset.z;
-        if (unify::magnitude2(dx, dy, dz) <= epsilon2)
-            return true;
+        return unify::crossingWithinTolerance(a, b, c, d, Vector(normal));
+    }
 
-        const auto direction = unify::subtract(l2, l1);
-        const auto turn1 = unify::turn(l1, direction, normal, s1);
-
-		if (turn1 == TurnDirection::NoTurn)
-			return true;
-
-        const auto turn2 = unify::turn(l1, direction, normal, s2);
-
-		if (turn2 == TurnDirection::NoTurn)
-			return true;
-
-		return turn1 != turn2;
-	}
-
-    // Checks if p lies on the segment [l1, l2] within tolerance, without sqrt
+    // Test the distance from p to the finite segment [l1, l2].
     template <typename T = Point>
     bool pointOnLine(const T& p, const T& l1, const T& l2)
     {
@@ -807,63 +914,62 @@ namespace unify
             return false;
         }
 
-        const Vector a(l1);
-        const auto u = Vector(l2) - a;
-        const auto v = Vector(p) - a;
-        const auto t = unify::dot(v, u);
+        const Vector a(l1), b(l2), point(p);
 
-        // The first endpoint is also the closest point on a zero-length segment.
-        if (t <= 0.0)
+        const auto u = b - a;
+        const auto v = point - a;
+
+        // Test from each endpoint to avoid rounding an interior projection up to the full length.
+        if (unify::dot(v, u) <= 0.0)
             return unify::dot(v, v) <= epsilon2;
 
-        const auto length2 = unify::dot(u, u);
-        if (t >= length2)
-        {
-            const auto end = Vector(p) - Vector(l2);
-            return unify::dot(end, end) <= epsilon2;
-        }
+        const auto w = point - b;
 
-        const auto scale = t / length2;
-        return unify::magnitude2(v.x - u.x * scale, v.y - u.y * scale, v.z - u.z * scale) <= epsilon2;
+        if (unify::dot(w, u) >= 0.0)
+            return unify::dot(w, w) <= epsilon2;
+
+        const auto area = unify::triangleAreaVector(a, b, point);
+        return unify::magnitude(area) <= epsilon * unify::magnitude(u);
     }
 
-	template <typename P = Point>
-	bool lineIntersectPolygon(const std::vector<P>& polygon, const P& l1, const P& l2, const P& normal,
-	                          const bool l1BelongsToPolygon = false, const bool l2BelongsToPolygon = false,
+    template <typename P = Point>
+    bool lineIntersectPolygon(const std::vector<P>& polygon, const P& l1, const P& l2, const P& normal,
+                              const bool l1BelongsToPolygon = false, const bool l2BelongsToPolygon = false,
                               const bool open = false)
-	{
-		const auto n = polygon.size();
+    {
+        const auto n = polygon.size();
 
-		if (n < 2)
-			return false;
+        if (n < 2)
+            return false;
 
-		const auto end = open ? n - 1 : n;
+        const auto end = open ? n - 1 : n;
 
-		for (size_t i = 0; i < end; ++i)
-		{
-			const auto& s1 = polygon[i];
-			const auto& s2 = polygon[unify::nextIndex(n, i)];
+        for (size_t i = 0; i < end; ++i)
+        {
+            const auto& s1 = polygon[i];
+            const auto& s2 = polygon[unify::nextIndex(n, i)];
 
             if (unify::equal(s1, s2))
-				continue;
+                continue;
 
-			if (l1BelongsToPolygon && (unify::equal(l1, s1) || unify::equal(l1, s2)))
-				continue;
-			if (l2BelongsToPolygon && (unify::equal(l2, s1) || unify::equal(l2, s2)))
-				continue;
+            if (l1BelongsToPolygon && (unify::equal(l1, s1) || unify::equal(l1, s2)))
+                continue;
+
+            if (l2BelongsToPolygon && (unify::equal(l2, s1) || unify::equal(l2, s2)))
+                continue;
 
             if (unify::lineIntersectLine(l1, l2, s1, s2, normal))
-				return true;
+                return true;
 
             if (unify::pointOnLine(l1, s1, s2))
-				return true;
+                return true;
 
             if (unify::pointOnLine(l2, s1, s2))
-				return true;
-		}
+                return true;
+        }
 
-		return false;
-	}
+        return false;
+    }
 
 	// The area-weighted centroid of a planar polygon, from a triangle fan
 	template <typename P = Point>
