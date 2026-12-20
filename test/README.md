@@ -1,6 +1,6 @@
 # Unify 3D polygon tests
 
-**57 contour tests and 58 [math tests](../math/README.md) passed** on Windows with MSVC in C++17 mode, including the optional triangulation and stress tests. [Run the tests](#run-the-tests) · [Results](#results) · [Triangulated gear](#from-bridges-to-triangles)
+**57 contour tests and 59 [math tests](../math/README.md) passed** on Windows with MSVC in C++17 mode, including the optional triangulation and stress tests. [Run the tests](#run-the-tests) · [Results](#results) · [Triangulated gear](#from-bridges-to-triangles)
 
 ## A gear with 241 holes
 

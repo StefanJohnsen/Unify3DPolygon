@@ -354,7 +354,7 @@ static void checkObj(const fs::path& file)
     {
         for (auto& p : contour)
         {
-            const auto d = unify::subtract(p, origin);
+            const auto d = p - origin;
             p = {unify::dot(d, u), unify::dot(d, v), 0.0};
         }
     };
@@ -769,7 +769,7 @@ int main(int argc, char* argv[])
         {
             auto outside = exterior;
             Holes holes{hole};
-            const auto [indices, points] = unify::unifyContours(outside, holes, unify::multiply(normal, scale));
+            const auto [indices, points] = unify::unifyContours(outside, holes, normal * scale);
 
             if (indices.size() != expected.size())
                 throw runtime_error("Supplied normal changed the vertex count");
@@ -809,7 +809,7 @@ int main(int argc, char* argv[])
         for (const double factor : {e, -e, e / 2, -e / 2})
         {
             const Point v{factor, -2 * factor, 4 * factor};
-            const auto result = unify::divide(v, factor);
+            const auto result = v / factor;
 
             if (result.x != 1 || result.y != -2 || result.z != 4)
                 throw runtime_error("Incorrect quotient for a small divisor");
@@ -822,7 +822,7 @@ int main(int argc, char* argv[])
         {
             try
             {
-                unify::divide(Point{1, 2, 3}, factor);
+                static_cast<void>(Point{1, 2, 3} / factor);
             }
             catch (const runtime_error&)
             {
@@ -845,9 +845,9 @@ int main(int argc, char* argv[])
             throw runtime_error("Lost a small edge far from the origin");
 
         constexpr double scale = 1.0 + 1.0 / 33554432;
-        const auto scaled = unify::multiply(Point{1, 0, 0}, scale);
+        const auto scaled = Point{1, 0, 0} * scale;
 
-        if (scaled.x != scale || unify::divide(scaled, scale).x != 1.0)
+        if (scaled.x != scale || (scaled / scale).x != 1.0)
             throw runtime_error("Rounded a scale factor to float");
     });
 
@@ -870,7 +870,7 @@ int main(int argc, char* argv[])
 
         const Position32 p{4096, 1, 0};
 
-        if (unify::distance2(p, Position32{}) != 16777217.0 || !unify::equal(p, unify::divide(p, 1.0)))
+        if (unify::distance2(p, Position32{}) != 16777217.0 || !unify::equal(Vector(p) / 1.0, Vector{4096, 1, 0}, 0.0))
             throw runtime_error("Incorrect result for custom coordinates");
     });
 
@@ -1064,8 +1064,8 @@ int main(int argc, char* argv[])
         {
             const Point b{length, 0, 0};
 
-            const auto u = unify::subtract(b, a);
-            const auto reverse = unify::subtract(a, b);
+            const auto u = b - a;
+            const auto reverse = a - b;
 
             const Point inside{length * 0.5, 0.5 * unify::epsilon, 0};
             const Point outside{length * 0.5, 2.0 * unify::epsilon, 0};
